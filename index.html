@@ -2376,6 +2376,95 @@ function openPlate() {
     b.addEventListener("click", openPlate);
 })();
 
+// ===== 完成した線画の取り込み（外部で生成した線画を結果カードとして使う：生成なし・API不使用） =====
+let importedImgData = null;
+(function addImportFeature() {
+    const cardsContainer = document.getElementById('cardsContainer');
+    if (!uploadSection || !uploadSection.parentNode || !cardsContainer) return;
+
+    // 結果エリアに「取り込み」カードを用意（最初は非表示）
+    const card = document.createElement("div");
+    card.id = "cardImported";
+    card.className = "bg-white rounded-xl shadow-md overflow-hidden flex-col border border-slate-200 hidden";
+    card.innerHTML = `
+        <div class="p-2.5 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
+            <span class="font-bold text-slate-700 text-xs md:text-sm">取り込み</span>
+        </div>
+        <div class="p-2 flex-grow flex flex-col items-center justify-center bg-slate-100 h-44 md:h-52 relative">
+            <img id="resultImgImported" class="w-full h-full object-contain hidden rounded shadow-sm cursor-pointer hover:opacity-95 transition grayscale" src="" alt="取り込み" title="クリックして拡大" />
+        </div>
+        <div class="p-2.5 flex flex-col gap-2">
+            <button id="downloadBtnImported" type="button" class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs md:text-sm font-semibold rounded-lg transition-colors shadow-sm flex justify-center items-center hidden">
+                <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                ダウンロード
+            </button>
+            <button id="mockBtnImported" type="button" class="w-full py-2 mt-2 bg-amber-600 hover:bg-amber-700 text-white text-xs md:text-sm font-semibold rounded-lg transition-colors shadow-sm flex justify-center items-center hidden">キーホルダーで見る</button>
+        </div>`;
+    cardsContainer.appendChild(card);
+    const imgEl = card.querySelector("#resultImgImported");
+    const dlBtn = card.querySelector("#downloadBtnImported");
+    const mockBtn = card.querySelector("#mockBtnImported");
+    if (isTouchAppleDevice()) dlBtn.style.display = "none";
+    imgEl.addEventListener("click", () => openModal(importedImgData, isTouchAppleDevice()));
+    dlBtn.addEventListener("click", (e) => triggerDownload(e, importedImgData, "line_art_imported.png"));
+    mockBtn.addEventListener("click", () => openKeyholderMock(importedImgData, "取り込み"));
+
+    // メイン画面に取り込みボタンを追加（プレートボタンの次）
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.className = "hidden";
+    document.body.appendChild(input);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "完成した線画を取り込む（生成しない）";
+    b.className = "w-full py-3 mt-3 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl transition-colors shadow-sm";
+    const parent = uploadSection.parentNode;
+    let anchor = uploadSection;
+    while (anchor.nextSibling && anchor.nextSibling.tagName === "BUTTON") anchor = anchor.nextSibling;
+    parent.insertBefore(b, anchor.nextSibling);
+    b.addEventListener("click", () => { input.value = ""; input.click(); });
+    input.addEventListener("change", async () => {
+        if (!input.files || input.files.length === 0) return;
+        const file = input.files[0];
+        if (!file.type.startsWith("image/")) { showError("有効な画像ファイルを選択してください。"); return; }
+        hideError();
+        try {
+            const result = await resizeImage(file);
+            importedImgData = await trimWhiteBackground(result.dataUrl);
+            imgEl.src = importedImgData;
+            imgEl.classList.remove("hidden");
+            dlBtn.classList.remove("hidden");
+            mockBtn.classList.remove("hidden");
+            card.classList.remove("hidden");
+            card.classList.add("flex");
+            if (!rawDataUrlGlobal && originalImgDisplay && originalImgDisplay.parentElement) {
+                originalImgDisplay.parentElement.style.display = "none";
+            }
+            resultsSection.classList.remove("hidden");
+            resultsSection.classList.add("flex");
+            card.scrollIntoView({ behavior: "smooth", block: "center" });
+        } catch (err) {
+            console.error(err);
+            showError("画像の取り込みに失敗しました。");
+        }
+    });
+
+    // リセット時は取り込みカードも片付ける
+    resetBtn.addEventListener("click", () => {
+        importedImgData = null;
+        imgEl.src = "";
+        imgEl.classList.add("hidden");
+        dlBtn.classList.add("hidden");
+        mockBtn.classList.add("hidden");
+        card.classList.add("hidden");
+        card.classList.remove("flex");
+        if (originalImgDisplay && originalImgDisplay.parentElement) {
+            originalImgDisplay.parentElement.style.display = "";
+        }
+    });
+})();
+
 </script>
 </body>
 </html>
