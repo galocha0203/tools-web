@@ -1301,7 +1301,6 @@ function drawMockTextOn(ctx, stitchPts, color, land, multiply) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.translate(ax, ay);
-    if (land) ctx.rotate(-Math.PI / 2);
     const fam = mockTextFamily();
     ctx.font = (fam === "sans-serif") ? (mockTextSize + "px sans-serif") : (mockTextSize + 'px "' + fam + '", sans-serif');
     if (mockTextBold) {
@@ -1388,16 +1387,18 @@ function closeKeyholderMock() {
     mockImg = null;
 }
 
-// 上部テキストの当たり判定用bbox（縦向き座標・中心は mockTextCX/CY）
-function mockTextBBox(ctx) {
+// 上部テキストの当たり判定用bbox（キャンバス座標。文字は縦・横どちらの向きでも回転させず横書きで描く）
+function mockTextBBox(ctx, land) {
     if (!mockText || mockText.trim() === "") return null;
     const fam = mockTextFamily();
     ctx.save();
     ctx.font = (fam === "sans-serif") ? (mockTextSize + "px sans-serif") : (mockTextSize + 'px "' + fam + '", sans-serif');
     const w = ctx.measureText(mockText).width + (mockTextBold ? mockTextSize * 0.1 : 0);
     ctx.restore();
+    const ccx = land ? mockTextCY : mockTextCX;
+    const ccy = land ? (MOCK_W - mockTextCX) : mockTextCY;
     const pad = 18;
-    return { x0: mockTextCX - w / 2 - pad, x1: mockTextCX + w / 2 + pad, y0: mockTextCY - mockTextSize / 2 - pad, y1: mockTextCY + mockTextSize / 2 + pad };
+    return { x0: ccx - w / 2 - pad, x1: ccx + w / 2 + pad, y0: ccy - mockTextSize / 2 - pad, y1: ccy + mockTextSize / 2 + pad };
 }
 
 function openKeyholderMock(srcDataUrl, label) {
@@ -1542,11 +1543,10 @@ function openKeyholderMock(srcDataUrl, label) {
             const rect = pc.getBoundingClientRect();
             return { x: (cx - rect.left) * (pc.width / rect.width), y: (cy - rect.top) * (pc.height / rect.height) };
         };
-        const toPortraitPos = (p) => mockLandscape ? { x: MOCK_W - p.y, y: p.x } : p;
         const hitTextAt = (cx, cy) => {
-            const bb = mockTextBBox(pc.getContext("2d"));
+            const bb = mockTextBBox(pc.getContext("2d"), mockLandscape);
             if (!bb) return false;
-            const p = toPortraitPos(canvasPosOf(cx, cy));
+            const p = canvasPosOf(cx, cy);
             return p.x >= bb.x0 && p.x <= bb.x1 && p.y >= bb.y0 && p.y <= bb.y1;
         };
         pc.addEventListener("pointerdown", (e) => {
@@ -1555,10 +1555,10 @@ function openKeyholderMock(srcDataUrl, label) {
             if (mockPtrs.size === 2) {
                 const pts = Array.from(mockPtrs.values());
                 const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
-                const bb = mockTextBBox(pc.getContext("2d"));
+                const bb = mockTextBBox(pc.getContext("2d"), mockLandscape);
                 let onText = false;
                 if (bb) {
-                    const p = toPortraitPos(canvasPosOf(mx, my));
+                    const p = canvasPosOf(mx, my);
                     onText = p.x >= bb.x0 - 40 && p.x <= bb.x1 + 40 && p.y >= bb.y0 - 40 && p.y <= bb.y1 + 40;
                 }
                 if (onText) {
