@@ -1828,11 +1828,7 @@ function openBackText() {
                 '<input id="backText' + i + '" type="text" value="' + l.text.replace(/"/g, '&quot;') + '" placeholder="' + (i + 1) + '行目（空欄なら彫りません）" class="flex-1 min-w-0 border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-700">' +
                 '<select id="backFont' + i + '" class="w-32 border-2 border-slate-200 rounded-xl px-2 py-2 text-xs font-bold text-slate-600">' + backFontOptions(l.font) + '</select>' +
             '</div>' +
-            '<div class="flex items-center gap-2">' +
-                '<span class="text-[11px] font-bold text-slate-400">大きさ</span>' +
-                '<input id="backSize' + i + '" type="range" min="40" max="200" step="5" value="' + l.size + '" class="flex-1">' +
-                '<span id="backSizeVal' + i + '" class="text-[11px] font-bold text-blue-600 w-10 text-right">' + l.size + '%</span>' +
-                '<button id="backPosReset' + i + '" class="text-[11px] font-bold text-slate-400 border border-slate-200 rounded-lg px-2 py-1">位置リセット</button>' +
+            '<div class="flex items-center gap-2 justify-end">' +
                 '<button id="backBold' + i + '" class="text-[11px] font-bold rounded-lg px-2 py-1 ' + (l.bold ? 'bg-slate-700 text-white' : 'text-slate-400 border border-slate-200') + '">太字</button>' +
             '</div>' +
         '</div>';
@@ -1850,7 +1846,7 @@ function openBackText() {
         '<div class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
             '<canvas id="backCanvas" style="max-width:88%;max-height:36vh;width:auto;height:auto;touch-action:none;cursor:grab;"></canvas>' +
         '</div>' +
-        '<p class="text-[11px] text-slate-400">裏面なのでカシメと形は表と左右逆です。行を選ぶと、その行だけドラッグで位置を決められます（青い点線が目安）。</p>' +
+        '<p class="text-[11px] text-slate-400">裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。</p>' +
         rowsHtml +
         '<button id="backLoadFontBtn" class="w-full py-2 rounded-xl border-2 border-amber-500 text-amber-600 font-bold text-xs">フォントを読み込む（TTF/OTF・この端末に保存されます）</button>' +
         '<input id="backFontFile" type="file" multiple class="hidden">' +
@@ -1897,12 +1893,6 @@ function openBackText() {
         row.addEventListener("pointerdown", () => setActive(i));
         document.getElementById("backText" + i).addEventListener("input", (e) => { backLines[i].text = e.target.value; setActive(i); redraw(); });
         document.getElementById("backFont" + i).addEventListener("change", (e) => { backLines[i].font = e.target.value; redraw(); });
-        document.getElementById("backSize" + i).addEventListener("input", (e) => {
-            backLines[i].size = parseInt(e.target.value, 10) || 100;
-            document.getElementById("backSizeVal" + i).textContent = backLines[i].size + "%";
-            redraw();
-        });
-        document.getElementById("backPosReset" + i).addEventListener("click", () => { backLines[i].dx = 0; backLines[i].dy = 0; redraw(); });
         document.getElementById("backBold" + i).addEventListener("click", (e) => {
             backLines[i].bold = !backLines[i].bold;
             e.target.className = "text-[11px] font-bold rounded-lg px-2 py-1 " + (backLines[i].bold ? "bg-slate-700 text-white" : "text-slate-400 border border-slate-200");
@@ -1963,7 +1953,16 @@ function openBackText() {
     });
     const pc = document.getElementById("backCanvas");
     let dragging = false, lastX = 0, lastY = 0;
+    const backPtrs = new Map();
+    let backPinch = null;
     pc.addEventListener("pointerdown", (e) => {
+        backPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (backPtrs.size === 2) {
+            const pts = Array.from(backPtrs.values());
+            backPinch = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), size: backLines[backActiveLine].size };
+            dragging = false;
+            return;
+        }
         // プレビューの文字をタッチしたら、その行を選択する
         const rect0 = pc.getBoundingClientRect();
         const px0 = (e.clientX - rect0.left) * (pc.width / rect0.width);
@@ -1982,6 +1981,16 @@ function openBackText() {
         dragging = true; lastX = e.clientX; lastY = e.clientY; pc.setPointerCapture(e.pointerId);
     });
     pc.addEventListener("pointermove", (e) => {
+        if (backPtrs.has(e.pointerId)) backPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (backPinch && backPtrs.size === 2) {
+            const pts = Array.from(backPtrs.values());
+            const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            if (backPinch.d > 0) {
+                backLines[backActiveLine].size = Math.max(40, Math.min(200, Math.round(backPinch.size * d / backPinch.d)));
+                redraw();
+            }
+            return;
+        }
         if (!dragging) return;
         const rect = pc.getBoundingClientRect();
         backLines[backActiveLine].dx += (e.clientX - lastX) * (pc.width / rect.width);
@@ -1989,8 +1998,9 @@ function openBackText() {
         lastX = e.clientX; lastY = e.clientY;
         redraw();
     });
-    pc.addEventListener("pointerup", () => { dragging = false; });
-    pc.addEventListener("pointercancel", () => { dragging = false; });
+    const endBackPtr = (e) => { backPtrs.delete(e.pointerId); if (backPtrs.size < 2) backPinch = null; dragging = false; };
+    pc.addEventListener("pointerup", endBackPtr);
+    pc.addEventListener("pointercancel", endBackPtr);
 
     // 保存済みフォントを復元
     fontStoreAll().then(async (list) => {
