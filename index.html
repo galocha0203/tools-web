@@ -1302,7 +1302,8 @@ function drawMockTextOn(ctx, stitchPts, color, land, multiply) {
     ctx.textBaseline = "middle";
     ctx.translate(ax, ay);
     if (land) ctx.rotate(-Math.PI / 2);
-    ctx.font = mockTextSize + 'px "' + mockTextFamily() + '", serif';
+    const fam = mockTextFamily();
+    ctx.font = (fam === "sans-serif") ? (mockTextSize + "px sans-serif") : (mockTextSize + 'px "' + fam + '", sans-serif');
     if (mockTextBold) {
         ctx.lineWidth = mockTextSize * 0.05;
         ctx.strokeStyle = color;
@@ -1428,6 +1429,8 @@ function openKeyholderMock(srcDataUrl, label) {
                     '<select id="mockTextFontSel" class="flex-1 min-w-0 border-2 border-slate-200 rounded-xl px-2 py-2 text-xs font-bold text-slate-600">' + backFontOptions(mockTextFont) + '</select>' +
                     '<label class="flex items-center gap-1 text-xs font-bold text-slate-500 whitespace-nowrap"><input id="mockTextBoldChk" type="checkbox" class="w-4 h-4">太字</label>' +
                 '</div>' +
+                '<button id="mockTextFontLoadBtn" class="w-full py-2 rounded-xl border-2 border-amber-500 text-amber-600 font-bold text-xs">フォントを読み込む（TTF/OTF・この端末に保存されます）</button>' +
+                '<input id="mockTextFontFile" type="file" multiple class="hidden">' +
                 '<div>' +
                     '<label class="text-xs font-bold text-slate-400">文字の大きさ <span id="mockTextSizeVal" class="text-blue-600">56</span></label>' +
                     '<input id="mockTextSizeSlider" type="range" min="28" max="110" step="1" value="56" class="w-full">' +
@@ -1481,6 +1484,35 @@ function openKeyholderMock(srcDataUrl, label) {
         const mtY = document.getElementById("mockTextYSlider");
         mtY.value = mockTextY;
         mtY.addEventListener("input", (e) => { mockTextY = parseInt(e.target.value, 10) || 0; drawKeyholderMock(); });
+        document.getElementById("mockTextFontLoadBtn").addEventListener("click", () => document.getElementById("mockTextFontFile").click());
+        document.getElementById("mockTextFontFile").addEventListener("change", async (e) => {
+            const files = Array.from(e.target.files || []);
+            let okCount = 0;
+            for (const file of files) {
+                if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) continue;
+                try {
+                    const buf = await file.arrayBuffer();
+                    const name = file.name.replace(/\.(ttf|otf|woff2?)$/i, "");
+                    await registerBackFont(name, buf);
+                    await fontStoreSave(name, buf);
+                    if (!mockTextFont) mockTextFont = name;
+                    okCount++;
+                } catch (err) {}
+            }
+            const sel = document.getElementById("mockTextFontSel");
+            if (sel) { sel.innerHTML = backFontOptions(mockTextFont); sel.value = mockTextFont; }
+            drawKeyholderMock();
+            if (okCount > 0) alert(okCount + "個のフォントを読み込みました。上の文字にも使えます。");
+            else alert("フォントを読み込めませんでした。TTF/OTFファイルを選んでください。");
+            e.target.value = "";
+        });
+        if (BACK_FONTS.length === 0) {
+            fontStoreAll().then(async (list) => {
+                for (const f of list) { try { await registerBackFont(f.name, f.buf); } catch (e) {} }
+                const sel = document.getElementById("mockTextFontSel");
+                if (sel && BACK_FONTS.length > 0) { sel.innerHTML = backFontOptions(mockTextFont); if (mockTextFont) sel.value = mockTextFont; drawKeyholderMock(); }
+            });
+        }
         document.getElementById("mockResetBtn").addEventListener("click", () => setOrient(mockLandscape));
         document.getElementById("mockCloseBtn").addEventListener("click", closeKeyholderMock);
         modal.addEventListener("click", (e) => { if (e.target === modal) closeKeyholderMock(); });
