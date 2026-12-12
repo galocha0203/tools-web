@@ -1223,6 +1223,8 @@ let mockImg = null;
 let mockScale = 1, mockDX = 0, mockDY = 0, mockAngle = 0;
 let mockLabel = "";
 let mockLandscape = false;
+// 表側の上部1行テキスト（タブの下の隙間に入れる）
+let mockText = "", mockTextFont = "", mockTextSize = 56, mockTextY = 0, mockTextBold = false;
 const MOCK_W = 640, MOCK_H = 1200;
 // 実物写真からトレースした、少しズレた四角形（本体・ステッチ枠）
 const MOCK_BODY = [[26, 8], [598, 24], [628, 1178], [10, 1154]];
@@ -1280,6 +1282,38 @@ function mockInnerRect() {
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+function mockTextFamily() {
+    return (mockTextFont && BACK_FONTS.some(f => f.id === mockTextFont)) ? mockTextFont : "sans-serif";
+}
+// 上部テキストを描く。縦向き基準の位置（タブ下端y=190より下、中心y=252〜552）を表示向きへ変換する
+function drawMockTextOn(ctx, stitchPts, color, land, multiply) {
+    if (mockText.trim() === "") return;
+    const xs = MOCK_STITCH.map(p => p[0]);
+    const px = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const py = 252 + mockTextY * 3;
+    const ax = land ? py : px;
+    const ay = land ? (MOCK_W - px) : py;
+    ctx.save();
+    mockTracePath(ctx, stitchPts, MOCK_RADII);
+    ctx.clip();
+    if (multiply) ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = color;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.translate(ax, ay);
+    if (land) ctx.rotate(-Math.PI / 2);
+    ctx.font = mockTextSize + 'px "' + mockTextFamily() + '", serif';
+    if (mockTextBold) {
+        ctx.lineWidth = mockTextSize * 0.05;
+        ctx.strokeStyle = color;
+        ctx.lineJoin = "round";
+        ctx.strokeText(mockText, 0, 0);
+    }
+    ctx.fillText(mockText, 0, 0);
+    ctx.restore();
+    if (multiply) ctx.globalCompositeOperation = "source-over";
+}
+
 function drawKeyholderMock() {
     const pc = document.getElementById("mockCanvas");
     if (!pc || !mockImg) return;
@@ -1315,6 +1349,8 @@ function drawKeyholderMock() {
     ctx.drawImage(mockImg, -dw / 2, -dh / 2, dw, dh);
     ctx.restore();
     ctx.globalCompositeOperation = "source-over";
+    // 上部1行テキスト（タブの下の隙間）
+    drawMockTextOn(ctx, stitch, "#4a2f1d", mockLandscape, true);
     // ステッチ
     ctx.save();
     ctx.strokeStyle = "#8a4b2a";
@@ -1385,12 +1421,28 @@ function openKeyholderMock(srcDataUrl, label) {
                 '<label class="text-xs font-bold text-slate-400">回転（-30°〜+30°） <span id="mockRotVal" class="text-blue-600">0°</span></label>' +
                 '<input id="mockRotSlider" type="range" min="-30" max="30" step="1" value="0" class="w-full">' +
             '</div>' +
+            '<div class="border-t-2 border-slate-100 pt-3 space-y-2">' +
+                '<label class="text-xs font-bold text-slate-400">上の文字（1行・タブの下の隙間に）</label>' +
+                '<input id="mockTextInput" type="text" placeholder="例：Mugi 2023.05.12" class="w-full border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-700">' +
+                '<div class="flex items-center gap-2">' +
+                    '<select id="mockTextFontSel" class="flex-1 min-w-0 border-2 border-slate-200 rounded-xl px-2 py-2 text-xs font-bold text-slate-600">' + backFontOptions(mockTextFont) + '</select>' +
+                    '<label class="flex items-center gap-1 text-xs font-bold text-slate-500 whitespace-nowrap"><input id="mockTextBoldChk" type="checkbox" class="w-4 h-4">太字</label>' +
+                '</div>' +
+                '<div>' +
+                    '<label class="text-xs font-bold text-slate-400">文字の大きさ <span id="mockTextSizeVal" class="text-blue-600">56</span></label>' +
+                    '<input id="mockTextSizeSlider" type="range" min="28" max="110" step="1" value="56" class="w-full">' +
+                '</div>' +
+                '<div>' +
+                    '<label class="text-xs font-bold text-slate-400">文字の位置（上下）</label>' +
+                    '<input id="mockTextYSlider" type="range" min="0" max="100" step="1" value="0" class="w-full">' +
+                '</div>' +
+            '</div>' +
             '<div class="flex gap-2">' +
                 '<button id="mockResetBtn" class="px-3 py-3 rounded-xl border-2 border-slate-200 font-bold text-slate-500 text-sm">リセット</button>' +
                 '<button id="mockSaveBtn" class="flex-1 bg-blue-600 text-white font-bold py-3 rounded-xl text-sm">イメージを保存</button>' +
             '</div>' +
             '<button id="mockSaveArtBtn" class="w-full py-3 rounded-xl border-2 border-amber-500 text-amber-600 font-bold text-sm">回転した線画を保存（彫刻用）</button>' +
-            '<p class="text-[11px] text-slate-400">「回転した線画を保存」は、表示中の角度をかけた線画だけを白背景で保存します。そのままLaserPeckerに取り込めます。</p>' +
+            '<p class="text-[11px] text-slate-400">「回転した線画を保存」は、表示中の角度をかけた線画だけを白背景で保存します。そのままLaserPeckerに取り込めます。上の文字を入れた場合は、文字と線画を合わせた彫刻用画像（ステッチ枠内いっぱい）になります。</p>' +
         '</div>';
         document.body.appendChild(modal);
         const setOrient = (land) => {
@@ -1413,6 +1465,22 @@ function openKeyholderMock(srcDataUrl, label) {
         drawKeyholderMock();
         document.getElementById("mockSizeSlider").addEventListener("input", (e) => { mockScale = (parseInt(e.target.value, 10) || 100) / 100; document.getElementById("mockSizeVal").textContent = Math.round(mockScale * 100) + "%"; drawKeyholderMock(); });
         document.getElementById("mockRotSlider").addEventListener("input", (e) => { mockAngle = parseInt(e.target.value, 10) || 0; document.getElementById("mockRotVal").textContent = mockAngle + "°"; drawKeyholderMock(); });
+        const mtInput = document.getElementById("mockTextInput");
+        mtInput.value = mockText;
+        mtInput.addEventListener("input", (e) => { mockText = e.target.value; drawKeyholderMock(); });
+        const mtFont = document.getElementById("mockTextFontSel");
+        if (mockTextFont) mtFont.value = mockTextFont;
+        mtFont.addEventListener("change", (e) => { mockTextFont = e.target.value; drawKeyholderMock(); });
+        const mtBold = document.getElementById("mockTextBoldChk");
+        mtBold.checked = mockTextBold;
+        mtBold.addEventListener("change", (e) => { mockTextBold = e.target.checked; drawKeyholderMock(); });
+        const mtSize = document.getElementById("mockTextSizeSlider");
+        mtSize.value = mockTextSize;
+        document.getElementById("mockTextSizeVal").textContent = mockTextSize;
+        mtSize.addEventListener("input", (e) => { mockTextSize = parseInt(e.target.value, 10) || 56; document.getElementById("mockTextSizeVal").textContent = mockTextSize; drawKeyholderMock(); });
+        const mtY = document.getElementById("mockTextYSlider");
+        mtY.value = mockTextY;
+        mtY.addEventListener("input", (e) => { mockTextY = parseInt(e.target.value, 10) || 0; drawKeyholderMock(); });
         document.getElementById("mockResetBtn").addEventListener("click", () => setOrient(mockLandscape));
         document.getElementById("mockCloseBtn").addEventListener("click", closeKeyholderMock);
         modal.addEventListener("click", (e) => { if (e.target === modal) closeKeyholderMock(); });
@@ -1422,6 +1490,32 @@ function openKeyholderMock(srcDataUrl, label) {
         });
         document.getElementById("mockSaveArtBtn").addEventListener("click", (e) => {
             if (!mockImg) return;
+            if (mockText.trim() !== "") {
+                // 文字入り：モックと同じ配置で、ステッチ枠内をそのまま彫刻用画像にする
+                const inner = mockInnerRect();
+                const stitch = mockPts(MOCK_STITCH);
+                const K = 3;
+                const c = document.createElement("canvas");
+                c.width = Math.round(inner.w * K); c.height = Math.round(inner.h * K);
+                const cx2 = c.getContext("2d");
+                cx2.fillStyle = "#ffffff";
+                cx2.fillRect(0, 0, c.width, c.height);
+                cx2.scale(K, K);
+                cx2.translate(-inner.x, -inner.y);
+                cx2.save();
+                mockTracePath(cx2, stitch, MOCK_RADII);
+                cx2.clip();
+                const fit = Math.min(inner.w / mockImg.naturalWidth, inner.h / mockImg.naturalHeight);
+                const s = fit * mockScale;
+                const dw = mockImg.naturalWidth * s, dh = mockImg.naturalHeight * s;
+                cx2.translate(inner.x + inner.w / 2 + mockDX, inner.y + inner.h / 2 + mockDY);
+                cx2.rotate(mockAngle * Math.PI / 180);
+                cx2.drawImage(mockImg, -dw / 2, -dh / 2, dw, dh);
+                cx2.restore();
+                drawMockTextOn(cx2, stitch, "#000000", mockLandscape, false);
+                triggerDownload(e, c.toDataURL("image/png"), "lineart_with_text.png");
+                return;
+            }
             const w = mockImg.naturalWidth, h = mockImg.naturalHeight;
             const diag = Math.ceil(Math.hypot(w, h));
             const c = document.createElement("canvas");
