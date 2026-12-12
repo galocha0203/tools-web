@@ -1224,7 +1224,8 @@ let mockScale = 1, mockDX = 0, mockDY = 0, mockAngle = 0;
 let mockLabel = "";
 let mockLandscape = false;
 // 表側の上部1行テキスト（タブの下の隙間に入れる）
-let mockText = "", mockTextFont = "", mockTextSize = 56, mockTextY = 0, mockTextBold = false;
+let mockText = "", mockTextFont = "", mockTextSize = 56, mockTextBold = false;
+let mockTextCX = 321, mockTextCY = 252;
 const MOCK_W = 640, MOCK_H = 1200;
 // 実物写真からトレースした、少しズレた四角形（本体・ステッチ枠）
 const MOCK_BODY = [[26, 8], [598, 24], [628, 1178], [10, 1154]];
@@ -1288,9 +1289,8 @@ function mockTextFamily() {
 // 上部テキストを描く。縦向き基準の位置（タブ下端y=190より下、中心y=252〜552）を表示向きへ変換する
 function drawMockTextOn(ctx, stitchPts, color, land, multiply) {
     if (mockText.trim() === "") return;
-    const xs = MOCK_STITCH.map(p => p[0]);
-    const px = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const py = 252 + mockTextY * 3;
+    const px = mockTextCX;
+    const py = mockTextCY;
     const ax = land ? py : px;
     const ay = land ? (MOCK_W - px) : py;
     ctx.save();
@@ -1388,6 +1388,18 @@ function closeKeyholderMock() {
     mockImg = null;
 }
 
+// 上部テキストの当たり判定用bbox（縦向き座標・中心は mockTextCX/CY）
+function mockTextBBox(ctx) {
+    if (!mockText || mockText.trim() === "") return null;
+    const fam = mockTextFamily();
+    ctx.save();
+    ctx.font = (fam === "sans-serif") ? (mockTextSize + "px sans-serif") : (mockTextSize + 'px "' + fam + '", sans-serif');
+    const w = ctx.measureText(mockText).width + (mockTextBold ? mockTextSize * 0.1 : 0);
+    ctx.restore();
+    const pad = 18;
+    return { x0: mockTextCX - w / 2 - pad, x1: mockTextCX + w / 2 + pad, y0: mockTextCY - mockTextSize / 2 - pad, y1: mockTextCY + mockTextSize / 2 + pad };
+}
+
 function openKeyholderMock(srcDataUrl, label) {
     if (!srcDataUrl) return;
     closeKeyholderMock();
@@ -1413,7 +1425,7 @@ function openKeyholderMock(srcDataUrl, label) {
             '<div class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
                 '<canvas id="mockCanvas" style="max-width:88%;max-height:52vh;width:auto;height:auto;touch-action:none;cursor:grab;"></canvas>' +
             '</div>' +
-            '<p class="text-[11px] text-slate-400">絵は指でドラッグして動かせます。タブとホックの下には彫刻できません。</p>' +
+            '<p class="text-[11px] text-slate-400">絵も上の文字も、指でドラッグして動かせます。上の文字は2本指でつまむと大きさが変わります。タブとホックの下には彫刻できません。</p>' +
             '<div>' +
                 '<label class="text-xs font-bold text-slate-400">大きさ <span id="mockSizeVal" class="text-blue-600">100%</span></label>' +
                 '<input id="mockSizeSlider" type="range" min="30" max="250" step="1" value="100" class="w-full">' +
@@ -1429,16 +1441,7 @@ function openKeyholderMock(srcDataUrl, label) {
                     '<select id="mockTextFontSel" class="flex-1 min-w-0 border-2 border-slate-200 rounded-xl px-2 py-2 text-xs font-bold text-slate-600">' + backFontOptions(mockTextFont) + '</select>' +
                     '<label class="flex items-center gap-1 text-xs font-bold text-slate-500 whitespace-nowrap"><input id="mockTextBoldChk" type="checkbox" class="w-4 h-4">太字</label>' +
                 '</div>' +
-                '<button id="mockTextFontLoadBtn" class="w-full py-2 rounded-xl border-2 border-amber-500 text-amber-600 font-bold text-xs">フォントを読み込む（TTF/OTF・この端末に保存されます）</button>' +
-                '<input id="mockTextFontFile" type="file" multiple class="hidden">' +
-                '<div>' +
-                    '<label class="text-xs font-bold text-slate-400">文字の大きさ <span id="mockTextSizeVal" class="text-blue-600">56</span></label>' +
-                    '<input id="mockTextSizeSlider" type="range" min="28" max="110" step="1" value="56" class="w-full">' +
-                '</div>' +
-                '<div>' +
-                    '<label class="text-xs font-bold text-slate-400">文字の位置（上下）</label>' +
-                    '<input id="mockTextYSlider" type="range" min="0" max="100" step="1" value="0" class="w-full">' +
-                '</div>' +
+                '<p class="text-[11px] text-slate-400">文字はプレビュー上で直接ドラッグして移動、2本指でつまんで大きさを変えられます。</p>' +
             '</div>' +
             '<div class="flex gap-2">' +
                 '<button id="mockResetBtn" class="px-3 py-3 rounded-xl border-2 border-slate-200 font-bold text-slate-500 text-sm">リセット</button>' +
@@ -1477,35 +1480,6 @@ function openKeyholderMock(srcDataUrl, label) {
         const mtBold = document.getElementById("mockTextBoldChk");
         mtBold.checked = mockTextBold;
         mtBold.addEventListener("change", (e) => { mockTextBold = e.target.checked; drawKeyholderMock(); });
-        const mtSize = document.getElementById("mockTextSizeSlider");
-        mtSize.value = mockTextSize;
-        document.getElementById("mockTextSizeVal").textContent = mockTextSize;
-        mtSize.addEventListener("input", (e) => { mockTextSize = parseInt(e.target.value, 10) || 56; document.getElementById("mockTextSizeVal").textContent = mockTextSize; drawKeyholderMock(); });
-        const mtY = document.getElementById("mockTextYSlider");
-        mtY.value = mockTextY;
-        mtY.addEventListener("input", (e) => { mockTextY = parseInt(e.target.value, 10) || 0; drawKeyholderMock(); });
-        document.getElementById("mockTextFontLoadBtn").addEventListener("click", () => document.getElementById("mockTextFontFile").click());
-        document.getElementById("mockTextFontFile").addEventListener("change", async (e) => {
-            const files = Array.from(e.target.files || []);
-            let okCount = 0;
-            for (const file of files) {
-                if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) continue;
-                try {
-                    const buf = await file.arrayBuffer();
-                    const name = file.name.replace(/\.(ttf|otf|woff2?)$/i, "");
-                    await registerBackFont(name, buf);
-                    await fontStoreSave(name, buf);
-                    if (!mockTextFont) mockTextFont = name;
-                    okCount++;
-                } catch (err) {}
-            }
-            const sel = document.getElementById("mockTextFontSel");
-            if (sel) { sel.innerHTML = backFontOptions(mockTextFont); sel.value = mockTextFont; }
-            drawKeyholderMock();
-            if (okCount > 0) alert(okCount + "個のフォントを読み込みました。上の文字にも使えます。");
-            else alert("フォントを読み込めませんでした。TTF/OTFファイルを選んでください。");
-            e.target.value = "";
-        });
         if (BACK_FONTS.length === 0) {
             fontStoreAll().then(async (list) => {
                 for (const f of list) { try { await registerBackFont(f.name, f.buf); } catch (e) {} }
@@ -1561,8 +1535,42 @@ function openKeyholderMock(srcDataUrl, label) {
             triggerDownload(e, c.toDataURL("image/png"), "lineart_rotated.png");
         });
         const pc = document.getElementById("mockCanvas");
-        let dragging = false, lastX = 0, lastY = 0;
-        pc.addEventListener("pointerdown", (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; pc.setPointerCapture(e.pointerId); });
+        let dragging = false, lastX = 0, lastY = 0, dragTarget = "art";
+        const mockPtrs = new Map();
+        let textPinch = null;
+        const canvasPosOf = (cx, cy) => {
+            const rect = pc.getBoundingClientRect();
+            return { x: (cx - rect.left) * (pc.width / rect.width), y: (cy - rect.top) * (pc.height / rect.height) };
+        };
+        const toPortraitPos = (p) => mockLandscape ? { x: MOCK_W - p.y, y: p.x } : p;
+        const hitTextAt = (cx, cy) => {
+            const bb = mockTextBBox(pc.getContext("2d"));
+            if (!bb) return false;
+            const p = toPortraitPos(canvasPosOf(cx, cy));
+            return p.x >= bb.x0 && p.x <= bb.x1 && p.y >= bb.y0 && p.y <= bb.y1;
+        };
+        pc.addEventListener("pointerdown", (e) => {
+            pc.setPointerCapture(e.pointerId);
+            mockPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (mockPtrs.size === 2) {
+                const pts = Array.from(mockPtrs.values());
+                const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+                const bb = mockTextBBox(pc.getContext("2d"));
+                let onText = false;
+                if (bb) {
+                    const p = toPortraitPos(canvasPosOf(mx, my));
+                    onText = p.x >= bb.x0 - 40 && p.x <= bb.x1 + 40 && p.y >= bb.y0 - 40 && p.y <= bb.y1 + 40;
+                }
+                if (onText) {
+                    textPinch = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), size: mockTextSize };
+                    dragging = false;
+                }
+                return;
+            }
+            dragging = true;
+            dragTarget = hitTextAt(e.clientX, e.clientY) ? "text" : "art";
+            lastX = e.clientX; lastY = e.clientY;
+        });
         let mockDrawQueued = false;
         const queueMockDraw = () => {
             if (mockDrawQueued) return;
@@ -1571,16 +1579,35 @@ function openKeyholderMock(srcDataUrl, label) {
         };
         pc.addEventListener("touchmove", (e) => { e.preventDefault(); }, { passive: false });
         pc.addEventListener("pointermove", (e) => {
+            if (mockPtrs.has(e.pointerId)) mockPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (textPinch && mockPtrs.size === 2) {
+                const pts = Array.from(mockPtrs.values());
+                const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+                if (textPinch.d > 0) {
+                    mockTextSize = Math.max(20, Math.min(170, Math.round(textPinch.size * d / textPinch.d)));
+                    queueMockDraw();
+                }
+                return;
+            }
             if (!dragging) return;
             const rect = pc.getBoundingClientRect();
             const fx = pc.width / rect.width, fy = pc.height / rect.height;
-            mockDX += (e.clientX - lastX) * fx;
-            mockDY += (e.clientY - lastY) * fy;
+            const dx = (e.clientX - lastX) * fx, dy = (e.clientY - lastY) * fy;
             lastX = e.clientX; lastY = e.clientY;
+            if (dragTarget === "text") {
+                const pdx = mockLandscape ? -dy : dx;
+                const pdy = mockLandscape ? dx : dy;
+                mockTextCX = Math.max(100, Math.min(542, mockTextCX + pdx));
+                mockTextCY = Math.max(215, Math.min(580, mockTextCY + pdy));
+            } else {
+                mockDX += dx;
+                mockDY += dy;
+            }
             queueMockDraw();
         });
-        pc.addEventListener("pointerup", () => { dragging = false; });
-        pc.addEventListener("pointercancel", () => { dragging = false; });
+        const endMockPtr = (e) => { mockPtrs.delete(e.pointerId); if (mockPtrs.size < 2) textPinch = null; dragging = false; };
+        pc.addEventListener("pointerup", endMockPtr);
+        pc.addEventListener("pointercancel", endMockPtr);
     };
     img.src = srcDataUrl;
 }
