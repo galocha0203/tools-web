@@ -1449,7 +1449,7 @@ function openKeyholderMock(srcDataUrl, label) {
             '<div class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
                 '<canvas id="mockCanvas" style="max-width:88%;max-height:52vh;width:auto;height:auto;touch-action:none;cursor:grab;"></canvas>' +
             '</div>' +
-            '<p class="text-[11px] text-slate-400">絵も上の文字も、指でドラッグして動かせます。上の文字は2本指でつまむと大きさが変わります。タブとホックの下には彫刻できません。</p>' +
+            '<p class="text-[11px] text-slate-400">絵も上の文字も、指でドラッグで移動、2本指でつまむと大きさが変わります。タブとホックの下には彫刻できません。</p>' +
             '<div>' +
                 '<label class="text-xs font-bold text-slate-400">大きさ <span id="mockSizeVal" class="text-blue-600">100%</span></label>' +
                 '<input id="mockSizeSlider" type="range" min="30" max="250" step="1" value="100" class="w-full">' +
@@ -1565,7 +1565,7 @@ function openKeyholderMock(srcDataUrl, label) {
         const pc = document.getElementById("mockCanvas");
         let dragging = false, lastX = 0, lastY = 0, dragTarget = "art";
         const mockPtrs = new Map();
-        let textPinch = null;
+        let pinch = null;
         const canvasPosOf = (cx, cy) => {
             const rect = pc.getBoundingClientRect();
             return { x: (cx - rect.left) * (pc.width / rect.width), y: (cy - rect.top) * (pc.height / rect.height) };
@@ -1588,10 +1588,11 @@ function openKeyholderMock(srcDataUrl, label) {
                     const p = canvasPosOf(mx, my);
                     onText = p.x >= bb.x0 - 40 && p.x <= bb.x1 + 40 && p.y >= bb.y0 - 40 && p.y <= bb.y1 + 40;
                 }
-                if (onText) {
-                    textPinch = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), size: mockTextSize };
-                    dragging = false;
-                }
+                const d0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+                pinch = onText
+                    ? { target: "text", d: d0, size: mockTextSize }
+                    : { target: "art", d: d0, scale: mockScale };
+                dragging = false;
                 return;
             }
             dragging = true;
@@ -1607,11 +1608,19 @@ function openKeyholderMock(srcDataUrl, label) {
         pc.addEventListener("touchmove", (e) => { e.preventDefault(); }, { passive: false });
         pc.addEventListener("pointermove", (e) => {
             if (mockPtrs.has(e.pointerId)) mockPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-            if (textPinch && mockPtrs.size === 2) {
+            if (pinch && mockPtrs.size === 2) {
                 const pts = Array.from(mockPtrs.values());
                 const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-                if (textPinch.d > 0) {
-                    mockTextSize = Math.max(20, Math.min(170, Math.round(textPinch.size * d / textPinch.d)));
+                if (pinch.d > 0) {
+                    if (pinch.target === "text") {
+                        mockTextSize = Math.max(20, Math.min(170, Math.round(pinch.size * d / pinch.d)));
+                    } else {
+                        mockScale = Math.max(0.3, Math.min(2.5, pinch.scale * d / pinch.d));
+                        const sl = document.getElementById("mockSizeSlider");
+                        if (sl) sl.value = Math.round(mockScale * 100);
+                        const sv = document.getElementById("mockSizeVal");
+                        if (sv) sv.textContent = Math.round(mockScale * 100) + "%";
+                    }
                     queueMockDraw();
                 }
                 return;
@@ -1633,7 +1642,7 @@ function openKeyholderMock(srcDataUrl, label) {
             }
             queueMockDraw();
         });
-        const endMockPtr = (e) => { mockPtrs.delete(e.pointerId); if (mockPtrs.size < 2) textPinch = null; dragging = false; };
+        const endMockPtr = (e) => { mockPtrs.delete(e.pointerId); if (mockPtrs.size < 2) pinch = null; dragging = false; };
         pc.addEventListener("pointerup", endMockPtr);
         pc.addEventListener("pointercancel", endMockPtr);
     };
