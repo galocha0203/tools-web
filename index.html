@@ -1226,6 +1226,7 @@ let mockLandscape = false;
 // 表側の上部1行テキスト（タブの下の隙間に入れる）
 let mockText = "", mockTextFont = "", mockTextSize = 56, mockTextBold = false;
 let mockTextCX = 321, mockTextCY = 252;
+let mockText2 = "";
 const MOCK_W = 640, MOCK_H = 1200;
 // 実物写真からトレースした、少しズレた四角形（本体・ステッチ枠）
 const MOCK_BODY = [[26, 8], [598, 24], [628, 1178], [10, 1154]];
@@ -1287,8 +1288,24 @@ function mockTextFamily() {
     return (mockTextFont && BACK_FONTS.some(f => f.id === mockTextFont)) ? mockTextFont : "sans-serif";
 }
 // 上部テキストを描く。縦向き基準の位置（タブ下端y=190より下、中心y=252〜552）を表示向きへ変換する
+// 上部テキストの行リスト（最大2行・ブロック中心からのオフセット付き）
+function mockTextLines() {
+    const ls = [mockText, mockText2].filter(t => t.trim() !== "");
+    const sp = mockTextSize * 1.3;
+    if (ls.length === 2) return [{ t: ls[0], dy: -sp / 2 }, { t: ls[1], dy: sp / 2 }];
+    if (ls.length === 1) return [{ t: ls[0], dy: 0 }];
+    return [];
+}
+
+function mockTextBlockHalf() {
+    const n = mockTextLines().length;
+    if (n === 0) return mockTextSize / 2;
+    return (mockTextSize + (n - 1) * mockTextSize * 1.3) / 2;
+}
+
 function drawMockTextOn(ctx, stitchPts, color, land, multiply) {
-    if (mockText.trim() === "") return;
+    const lines = mockTextLines();
+    if (lines.length === 0) return;
     const px = mockTextCX;
     const py = mockTextCY;
     const ax = land ? py : px;
@@ -1307,9 +1324,11 @@ function drawMockTextOn(ctx, stitchPts, color, land, multiply) {
         ctx.lineWidth = mockTextSize * 0.05;
         ctx.strokeStyle = color;
         ctx.lineJoin = "round";
-        ctx.strokeText(mockText, 0, 0);
     }
-    ctx.fillText(mockText, 0, 0);
+    lines.forEach(L => {
+        if (mockTextBold) ctx.strokeText(L.t, 0, L.dy);
+        ctx.fillText(L.t, 0, L.dy);
+    });
     ctx.restore();
     if (multiply) ctx.globalCompositeOperation = "source-over";
 }
@@ -1389,16 +1408,20 @@ function closeKeyholderMock() {
 
 // 上部テキストの当たり判定用bbox（キャンバス座標。文字は縦・横どちらの向きでも回転させず横書きで描く）
 function mockTextBBox(ctx, land) {
-    if (!mockText || mockText.trim() === "") return null;
+    const lines = mockTextLines();
+    if (lines.length === 0) return null;
     const fam = mockTextFamily();
     ctx.save();
     ctx.font = (fam === "sans-serif") ? (mockTextSize + "px sans-serif") : (mockTextSize + 'px "' + fam + '", sans-serif');
-    const w = ctx.measureText(mockText).width + (mockTextBold ? mockTextSize * 0.1 : 0);
+    let w = 0;
+    lines.forEach(L => { w = Math.max(w, ctx.measureText(L.t).width); });
     ctx.restore();
+    w += (mockTextBold ? mockTextSize * 0.1 : 0);
+    const h = mockTextSize + (lines.length - 1) * mockTextSize * 1.3;
     const ccx = land ? mockTextCY : mockTextCX;
     const ccy = land ? (MOCK_W - mockTextCX) : mockTextCY;
     const pad = 18;
-    return { x0: ccx - w / 2 - pad, x1: ccx + w / 2 + pad, y0: ccy - mockTextSize / 2 - pad, y1: ccy + mockTextSize / 2 + pad };
+    return { x0: ccx - w / 2 - pad, x1: ccx + w / 2 + pad, y0: ccy - h / 2 - pad, y1: ccy + h / 2 + pad };
 }
 
 function openKeyholderMock(srcDataUrl, label) {
@@ -1436,8 +1459,9 @@ function openKeyholderMock(srcDataUrl, label) {
                 '<input id="mockRotSlider" type="range" min="-30" max="30" step="1" value="0" class="w-full">' +
             '</div>' +
             '<div class="border-t-2 border-slate-100 pt-3 space-y-2">' +
-                '<label class="text-xs font-bold text-slate-400">上の文字（1行・タブの下の隙間に）</label>' +
-                '<input id="mockTextInput" type="text" placeholder="例：Mugi 2023.05.12" class="w-full border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-700">' +
+                '<label class="text-xs font-bold text-slate-400">上の文字（2行まで・指で移動できます）</label>' +
+                '<input id="mockTextInput" type="text" placeholder="1行目　例：Mugi" class="w-full border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-700">' +
+                '<input id="mockTextInput2" type="text" placeholder="2行目　例：2023.05.12" class="w-full border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-700">' +
                 '<div class="flex items-center gap-2">' +
                     '<select id="mockTextFontSel" class="flex-1 min-w-0 border-2 border-slate-200 rounded-xl px-2 py-2 text-xs font-bold text-slate-600">' + backFontOptions(mockTextFont) + '</select>' +
                     '<label class="flex items-center gap-1 text-xs font-bold text-slate-500 whitespace-nowrap"><input id="mockTextBoldChk" type="checkbox" class="w-4 h-4">太字</label>' +
@@ -1475,6 +1499,9 @@ function openKeyholderMock(srcDataUrl, label) {
         const mtInput = document.getElementById("mockTextInput");
         mtInput.value = mockText;
         mtInput.addEventListener("input", (e) => { mockText = e.target.value; drawKeyholderMock(); });
+        const mtInput2 = document.getElementById("mockTextInput2");
+        mtInput2.value = mockText2;
+        mtInput2.addEventListener("input", (e) => { mockText2 = e.target.value; drawKeyholderMock(); });
         const mtFont = document.getElementById("mockTextFontSel");
         if (mockTextFont) mtFont.value = mockTextFont;
         mtFont.addEventListener("change", (e) => { mockTextFont = e.target.value; drawKeyholderMock(); });
@@ -1497,7 +1524,7 @@ function openKeyholderMock(srcDataUrl, label) {
         });
         document.getElementById("mockSaveArtBtn").addEventListener("click", (e) => {
             if (!mockImg) return;
-            if (mockText.trim() !== "") {
+            if (mockText.trim() !== "" || mockText2.trim() !== "") {
                 // 文字入り：モックと同じ配置で、ステッチ枠内をそのまま彫刻用画像にする
                 const inner = mockInnerRect();
                 const stitch = mockPts(MOCK_STITCH);
@@ -1597,8 +1624,9 @@ function openKeyholderMock(srcDataUrl, label) {
             if (dragTarget === "text") {
                 const pdx = mockLandscape ? -dy : dx;
                 const pdy = mockLandscape ? dx : dy;
+                const halfB = mockTextBlockHalf();
                 mockTextCX = Math.max(100, Math.min(542, mockTextCX + pdx));
-                mockTextCY = Math.max(215, Math.min(580, mockTextCY + pdy));
+                mockTextCY = Math.max(196 + halfB, Math.min(1122 - halfB, mockTextCY + pdy));
             } else {
                 mockDX += dx;
                 mockDY += dy;
