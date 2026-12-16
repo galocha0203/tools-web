@@ -1398,7 +1398,15 @@ if (typeof CanvasRenderingContext2D !== "undefined" && !CanvasRenderingContext2D
 function mockPts(pts, land) {
     const L = (typeof land === "boolean") ? land : mockLandscape;
     if (!L) return pts;
+    // 扇形だけ横向きを従来と180°逆にする（90°時計回り）：タブが右・直線辺が下に来て、名前の文字位置を決めやすい
+    if (tagShape === "fan") return pts.map(([x, y]) => [MOCK_H - y, x]);
     return pts.map(([x, y]) => [y, MOCK_W - x]); // 90°反時計回り＝タブが左に来る横向き
+}
+// 縦向き基準の座標（モック上部テキストの中心など）を表示向きの座標へ変換する。mockPtsと同じ規則
+function mockAnchorXY(px, py, land) {
+    if (!land) return [px, py];
+    if (tagShape === "fan") return [MOCK_H - py, px];
+    return [py, MOCK_W - px];
 }
 function mockDims() {
     return mockLandscape ? { w: MOCK_H, h: MOCK_W } : { w: MOCK_W, h: MOCK_H };
@@ -1428,7 +1436,13 @@ function drawNametagHardware(ctx, back, land) {
     const hw = (TAG_SHAPES[tagShape] || {}).hw;
     if (!hw) return;
     ctx.save();
-    if (!back && land) ctx.transform(0, -1, 1, 0, 0, MOCK_W);
+    if (tagShape === "fan") {
+        // 扇形の横向きは mockPts と同じく従来と180°逆（表: (x,y)->(MOCK_H-y, x)、裏: その左右反転 (x,y)->(y, x)）
+        if (!back && land) ctx.transform(0, 1, -1, 0, MOCK_H, 0);
+        else if (back && !land) ctx.transform(-1, 0, 0, 1, MOCK_W, 0);
+        else if (back && land) ctx.transform(0, 1, 1, 0, 0, 0);
+    }
+    else if (!back && land) ctx.transform(0, -1, 1, 0, 0, MOCK_W);
     else if (back && !land) ctx.transform(-1, 0, 0, 1, MOCK_W, 0);
     else if (back && land) ctx.transform(0, -1, -1, 0, MOCK_H, MOCK_W);
     const metal = ctx.createLinearGradient(hw.nasuX, 0, hw.nasuX + hw.nasuW, 0);
@@ -1504,8 +1518,7 @@ function drawMockTextOn(ctx, stitchPts, color, land, multiply) {
     if (lines.length === 0) return;
     const px = mockTextCX;
     const py = mockTextCY;
-    const ax = land ? py : px;
-    const ay = land ? (MOCK_W - px) : py;
+    const [ax, ay] = mockAnchorXY(px, py, land);
     ctx.save();
     mockTracePath(ctx, stitchPts, MOCK_STITCH_RADII);
     ctx.clip();
@@ -1641,8 +1654,7 @@ function mockTextBBox(ctx, land) {
         w = lines.length * mockTextSize * 1.4 + (mockTextBold ? mockTextSize * 0.1 : 0);
         h = Math.max(1, maxLen) * mockTextSize * 1.12;
     }
-    const ccx = land ? mockTextCY : mockTextCX;
-    const ccy = land ? (MOCK_W - mockTextCX) : mockTextCY;
+    const [ccx, ccy] = mockAnchorXY(mockTextCX, mockTextCY, land);
     const pad = 18;
     return { x0: ccx - w / 2 - pad, x1: ccx + w / 2 + pad, y0: ccy - h / 2 - pad, y1: ccy + h / 2 + pad };
 }
@@ -1921,8 +1933,9 @@ function openKeyholderMock(srcDataUrl, label) {
             const dx = (e.clientX - lastX) * fx / mockView.s, dy = (e.clientY - lastY) * fy / mockView.s;
             lastX = e.clientX; lastY = e.clientY;
             if (dragTarget === "text") {
-                const pdx = mockLandscape ? -dy : dx;
-                const pdy = mockLandscape ? dx : dy;
+                // 表示の移動量を縦向き基準の座標へ戻す（mockAnchorXYの逆変換。扇形の横向きだけ符号が逆）
+                const pdx = !mockLandscape ? dx : (tagShape === "fan" ? dy : -dy);
+                const pdy = !mockLandscape ? dy : (tagShape === "fan" ? -dx : dx);
                 if (tagShape === "keyholder") {
                     const halfB = mockTextBlockHalf();
                     mockTextCX = Math.max(100, Math.min(542, mockTextCX + pdx));
