@@ -1251,14 +1251,15 @@ const TAG_SHAPES = {
             [297, 1160], [247, 1157], [197, 1154], [149, 1151], [102, 1148], [59, 1145],
             [19, 1142], [21, 1140], [21, 9]
         ],
+        // ステッチ枠は実物計測（2026-12-16）に合わせ、本体輪郭から約3.5mm（55単位）内寄せの平行枠。
         stitch: [
-            [46, 52], [508, 111], [597, 1136], [592, 1136], [580, 1135], [560, 1133],
-            [535, 1130], [504, 1127], [468, 1124], [429, 1122], [387, 1118], [343, 1114],
-            [297, 1112], [251, 1109], [206, 1107], [162, 1105], [118, 1103], [79, 1101],
-            [41, 1100], [43, 1098], [41, 53]
+            [76, 69], [476, 116], [561, 1123], [559, 1119], [525, 1117], [486, 1115],
+            [444, 1113], [399, 1110], [350, 1107], [300, 1105], [250, 1102], [200, 1099],
+            [152, 1096], [106, 1093], [76, 1091]
         ],
         radii: [20, 18, 24, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 2, 2],
-        hw: { tabX: 216.0, tabY: -87.4, tabW: 165.4, tabH: 335.4, rivetX: 295.0, rivetY: 174.8, rivetR: 53.9, ringCX: 295.0, ringCY: -97.5, ringR: 33.1, ringLW: 15.2, nasuX: 265.7, nasuY: -246.4, nasuW: 58.5, nasuH: 132.5 }
+        stitchRadii: [16, 14, 18, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 16],
+        hw: { tabX: 216.0, tabY: -87.4, tabW: 165.4, tabH: 335.4, rivetX: 295.0, rivetY: 174.8, rivetR: 47, ringCX: 295.0, ringCY: -97.5, ringR: 33.1, ringLW: 15.2, nasuX: 265.7, nasuY: -246.4, nasuW: 58.5, nasuH: 132.5 }
     },
     trapezoid: {
         label: "台形タグ",
@@ -1335,7 +1336,7 @@ let tagShape = "keyholder";
 let MOCK_BODY = TAG_SHAPES.keyholder.body;
 let MOCK_STITCH = TAG_SHAPES.keyholder.stitch;
 let MOCK_RADII = TAG_SHAPES.keyholder.radii;
-let MOCK_STITCH_RADII = TAG_SHAPES.keyholder.radii;
+let MOCK_STITCH_RADII = TAG_SHAPES.keyholder.stitchRadii || TAG_SHAPES.keyholder.radii;
 function applyTagShape() {
     const s = TAG_SHAPES[tagShape] || TAG_SHAPES.keyholder;
     MOCK_BODY = s.body;
@@ -1841,7 +1842,7 @@ function openKeyholderMock(srcDataUrl, label) {
                 '<button id="mockSaveBtn" class="flex-1 bg-blue-600 text-white font-bold py-3 rounded-xl text-sm">イメージを保存</button>' +
             '</div>' +
             '<button id="mockSaveArtBtn" class="w-full py-3 rounded-xl border-2 border-amber-500 text-amber-600 font-bold text-sm">回転した線画を保存（彫刻用）</button>' +
-            '<p class="text-[11px] text-slate-400">「回転した線画を保存」は、表示中の角度をかけた線画だけを白背景で保存します。そのままLaserPeckerに取り込めます。上の文字を入れた場合は、文字と線画を合わせた彫刻用画像（ステッチ枠内いっぱい）になります。</p>' +
+            '<p class="text-[11px] text-slate-400">「回転した線画を保存」は、今の配置のまま、ステッチ枠内を彫刻用画像として保存します。そのままLaserPeckerに取り込めます。上の文字を入れた場合は、文字も一緒に入ります。</p>' +
         '</div>';
         document.body.appendChild(modal);
         const setOrient = (land) => {
@@ -1944,43 +1945,30 @@ function openKeyholderMock(srcDataUrl, label) {
         });
         document.getElementById("mockSaveArtBtn").addEventListener("click", (e) => {
             if (!mockImg) return;
-            if (mockText.trim() !== "" || mockText2.trim() !== "") {
-                // 文字入り：モックと同じ配置で、ステッチ枠内をそのまま彫刻用画像にする
-                const inner = mockInnerRect();
-                const stitch = frontPts(MOCK_STITCH);
-                const K = 3;
-                const c = document.createElement("canvas");
-                c.width = Math.round(inner.w * K); c.height = Math.round(inner.h * K);
-                const cx2 = c.getContext("2d");
-                cx2.fillStyle = "#ffffff";
-                cx2.fillRect(0, 0, c.width, c.height);
-                cx2.scale(K, K);
-                cx2.translate(-inner.x, -inner.y);
-                cx2.save();
-                mockTracePath(cx2, stitch, MOCK_STITCH_RADII);
-                cx2.clip();
-                const fit = Math.min(inner.w / mockImg.naturalWidth, inner.h / mockImg.naturalHeight);
-                const s = fit * mockScale;
-                const dw = mockImg.naturalWidth * s, dh = mockImg.naturalHeight * s;
-                cx2.translate(inner.x + inner.w / 2 + mockDX, inner.y + inner.h / 2 + mockDY);
-                cx2.rotate(mockAngle * Math.PI / 180);
-                cx2.drawImage(mockImg, -dw / 2, -dh / 2, dw, dh);
-                cx2.restore();
-                drawMockTextOn(cx2, stitch, "#000000", mockLandscape, false);
-                triggerDownload(e, c.toDataURL("image/png"), "lineart_with_text.png");
-                return;
-            }
-            const w = mockImg.naturalWidth, h = mockImg.naturalHeight;
-            const diag = Math.ceil(Math.hypot(w, h));
+            const hasText = mockText.trim() !== "" || mockText2.trim() !== "";
+            // 文字の有無にかかわらず、モックと同じ配置でステッチ枠内をそのまま彫刻用画像にする
+            const inner = mockInnerRect();
+            const stitch = frontPts(MOCK_STITCH);
+            const K = 3;
             const c = document.createElement("canvas");
-            c.width = diag; c.height = diag;
+            c.width = Math.round(inner.w * K); c.height = Math.round(inner.h * K);
             const cx2 = c.getContext("2d");
             cx2.fillStyle = "#ffffff";
-            cx2.fillRect(0, 0, diag, diag);
-            cx2.translate(diag / 2, diag / 2);
+            cx2.fillRect(0, 0, c.width, c.height);
+            cx2.scale(K, K);
+            cx2.translate(-inner.x, -inner.y);
+            cx2.save();
+            mockTracePath(cx2, stitch, MOCK_STITCH_RADII);
+            cx2.clip();
+            const fit = Math.min(inner.w / mockImg.naturalWidth, inner.h / mockImg.naturalHeight);
+            const s = fit * mockScale;
+            const dw = mockImg.naturalWidth * s, dh = mockImg.naturalHeight * s;
+            cx2.translate(inner.x + inner.w / 2 + mockDX, inner.y + inner.h / 2 + mockDY);
             cx2.rotate(mockAngle * Math.PI / 180);
-            cx2.drawImage(mockImg, -w / 2, -h / 2, w, h);
-            triggerDownload(e, c.toDataURL("image/png"), "lineart_rotated.png");
+            cx2.drawImage(mockImg, -dw / 2, -dh / 2, dw, dh);
+            cx2.restore();
+            if (hasText) drawMockTextOn(cx2, stitch, "#000000", mockLandscape, false);
+            triggerDownload(e, c.toDataURL("image/png"), hasText ? "lineart_with_text.png" : "lineart_rotated.png");
         });
         const pc = document.getElementById("mockCanvas");
         // 全画面編集モード：開くたびに解除状態から始め、囲みの外側（暗い部分）のタップで終える
