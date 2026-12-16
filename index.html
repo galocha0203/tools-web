@@ -1225,13 +1225,157 @@ let mockLabel = "";
 let mockLandscape = false;
 // 表側の上部1行テキスト（タブの下の隙間に入れる）
 let mockText = "", mockTextFont = "", mockTextSize = 56, mockTextBold = false;
+let mockTextVertical = false; // 扇形タグ用：名前の縦書き（扇形を選んだときだけ有効）
 let mockTextCX = 321, mockTextCY = 252;
 let mockText2 = "";
 const MOCK_W = 640, MOCK_H = 1200;
-// 実物写真からトレースした、少しズレた四角形（本体・ステッチ枠）
-const MOCK_BODY = [[26, 8], [598, 24], [628, 1178], [10, 1154]];
-const MOCK_STITCH = [[74, 56], [556, 74], [584, 1128], [58, 1104]];
-const MOCK_RADII = [22, 16, 26, 18];
+// ===== タグの形の定義（ネームタグ専用フォークで追加） =====
+// 形を変えたいときは、この表の数値だけを直せばよい。
+// body/stitch は縦向き（640×1200）座標の点列（時計回り）、radii は各点の角丸の大きさ。
+// fan は左右の膨らみと下辺の弧を点列＋大きめの radii でなめらかにつないで表現する。
+// 台形・扇形は実物SVG（2026-12-16受領）から抽出した輪郭を、旧表示領域（幅454px）に
+// アスペクト比そのまま一様スケールで配置したもの。扇形=2.8446px/mm、台形=3.6486px/mm。
+// ステッチ枠は輪郭を重心方向へ実寸4.5mm内寄せ。hw は金具の実寸位置（タブ30.5mm角・カシメr4.09mm）。
+const TAG_SHAPES = {
+    keyholder: {
+        label: "キーホルダー",
+        // 実物写真からトレースした、少しズレた四角形（本体・ステッチ枠）
+        body: [[26, 8], [598, 24], [628, 1178], [10, 1154]],
+        stitch: [[74, 56], [556, 74], [584, 1128], [58, 1104]],
+        radii: [22, 16, 26, 18]
+    },
+    trapezoid: {
+        label: "台形タグ",
+        body: [
+            [102, 181], [403, 215], [404, 226], [406, 236], [408, 249], [411, 263],
+            [412, 271], [414, 279], [416, 288], [418, 298], [420, 308], [422, 318],
+            [425, 329], [427, 340], [430, 351], [433, 362], [437, 373], [440, 384],
+            [444, 395], [449, 406], [453, 417], [458, 429], [463, 441], [468, 452],
+            [473, 464], [478, 475], [483, 487], [489, 499], [494, 512], [501, 525],
+            [507, 538], [513, 551], [520, 564], [525, 576], [531, 586], [535, 596],
+            [539, 604], [544, 616], [546, 623], [547, 630], [93, 899]
+        ],
+        stitch: [
+            [109, 196], [396, 230], [397, 240], [398, 251], [400, 264], [403, 278],
+            [404, 285], [406, 293], [407, 302], [409, 312], [410, 321], [412, 331],
+            [414, 342], [416, 352], [419, 363], [421, 373], [424, 383], [427, 394],
+            [431, 404], [435, 414], [439, 425], [443, 436], [447, 446], [452, 457],
+            [457, 468], [462, 478], [467, 489], [472, 500], [478, 512], [484, 524],
+            [491, 536], [497, 548], [504, 560], [510, 572], [515, 582], [520, 591],
+            [523, 599], [528, 610], [531, 617], [532, 624], [100, 885]
+        ],
+        radii: [3],
+        stitchRadii: [3],
+        hw: { tabX: 202.7, tabY: 147.9, tabW: 111.9, tabH: 111.9, rivetX: 258.4, rivetY: 228.9, rivetR: 14.9, ringCX: 258.6, ringCY: 140.8, ringR: 23.7, ringLW: 10.9, nasuX: 237.7, nasuY: 34.2, nasuW: 41.9, nasuH: 94.8 }
+    },
+    fan: {
+        label: "扇形タグ",
+        body: [
+            [208, 182], [300, 180], [360, 325], [478, 602], [547, 769], [539, 770],
+            [531, 771], [520, 773], [514, 773], [508, 774], [501, 774], [493, 775],
+            [485, 775], [476, 776], [466, 776], [455, 776], [445, 777], [433, 777],
+            [422, 777], [411, 777], [400, 777], [390, 776], [379, 776], [369, 775],
+            [359, 775], [348, 774], [338, 773], [328, 772], [318, 771], [308, 770],
+            [299, 768], [290, 767], [281, 765], [273, 763], [264, 761], [257, 759],
+            [249, 757], [242, 754], [234, 752], [227, 749], [219, 747], [212, 744],
+            [205, 741], [197, 738], [190, 735], [183, 732], [175, 728], [168, 725],
+            [161, 721], [155, 718], [148, 715], [142, 711], [136, 708], [130, 705],
+            [124, 701], [119, 697], [113, 694], [108, 690], [99, 684], [93, 680],
+            [96, 673], [99, 669], [103, 664], [108, 658], [112, 652], [116, 646],
+            [121, 640], [125, 633], [129, 627], [133, 621], [136, 615], [140, 609],
+            [144, 602], [147, 595], [151, 589], [154, 581], [158, 574], [161, 566],
+            [165, 558], [168, 549], [172, 540], [175, 531], [178, 522], [182, 512],
+            [185, 502], [188, 491], [191, 480], [194, 468], [196, 456], [198, 443],
+            [201, 429], [203, 414], [204, 398], [206, 382], [208, 366], [209, 351],
+            [210, 335], [211, 320], [212, 306], [212, 292], [212, 277], [212, 263],
+            [212, 248], [211, 234], [210, 221], [210, 209], [209, 198], [209, 188]
+        ],
+        stitch: [
+            [211, 194], [300, 193], [357, 338], [466, 598], [538, 760], [530, 761],
+            [522, 762], [512, 763], [506, 764], [499, 764], [493, 764], [485, 765],
+            [477, 765], [468, 765], [459, 765], [449, 765], [438, 765], [427, 765],
+            [417, 765], [406, 765], [396, 765], [386, 764], [376, 764], [366, 763],
+            [356, 762], [346, 761], [337, 760], [327, 759], [318, 758], [308, 757],
+            [299, 755], [291, 754], [283, 752], [275, 750], [267, 749], [260, 747],
+            [253, 744], [246, 742], [239, 740], [232, 737], [225, 735], [218, 732],
+            [211, 730], [204, 727], [197, 724], [190, 721], [183, 718], [176, 715],
+            [170, 712], [163, 708], [157, 705], [151, 702], [145, 699], [140, 696],
+            [134, 693], [129, 689], [123, 686], [119, 683], [110, 677], [104, 673],
+            [107, 667], [110, 662], [114, 657], [119, 652], [123, 646], [128, 640],
+            [132, 634], [137, 628], [141, 622], [144, 616], [148, 610], [152, 604],
+            [156, 598], [159, 592], [163, 585], [167, 578], [170, 571], [174, 564],
+            [177, 556], [181, 548], [184, 540], [188, 532], [191, 524], [194, 515],
+            [197, 506], [200, 496], [202, 486], [205, 475], [206, 464], [208, 451],
+            [210, 438], [211, 423], [212, 408], [213, 393], [214, 377], [215, 362],
+            [216, 347], [216, 332], [217, 318], [217, 304], [217, 289], [216, 275],
+            [216, 260], [215, 246], [214, 233], [213, 221], [213, 210], [212, 201]
+        ],
+        radii: [2],
+        stitchRadii: [2],
+        hw: { tabX: 210.7, tabY: 141.1, tabW: 92.4, tabH: 92.4, rivetX: 257.9, rivetY: 206.8, rivetR: 11.6, ringCX: 256.9, ringCY: 135.5, ringR: 18.5, ringLW: 8.5, nasuX: 240.6, nasuY: 52.3, nasuW: 32.7, nasuH: 74.0 }
+    }
+};
+let tagShape = "keyholder";
+let MOCK_BODY = TAG_SHAPES.keyholder.body;
+let MOCK_STITCH = TAG_SHAPES.keyholder.stitch;
+let MOCK_RADII = TAG_SHAPES.keyholder.radii;
+let MOCK_STITCH_RADII = TAG_SHAPES.keyholder.radii;
+function applyTagShape() {
+    const s = TAG_SHAPES[tagShape] || TAG_SHAPES.keyholder;
+    MOCK_BODY = s.body;
+    MOCK_STITCH = s.stitch;
+    MOCK_RADII = s.radii;
+    MOCK_STITCH_RADII = s.stitchRadii || s.radii;
+}
+// ===== 表裏入れ替え（ネームタグ形のみ。裏にイラスト・表に名前を入れる用途向け） =====
+// UI状態はこのアプリの流儀通りモジュール変数で持つ。キーホルダー形では無効（従来通り）。
+let tagSwap = false;
+function swapActive() { return tagSwap && tagShape !== "keyholder"; }
+// 画面表示用の点列変換：縦横変換（mockPts）に、裏面表示なら左右反転を重ねる。
+// 反転軸はキャンバス幅の中心（台形・扇形とも本体の外接矩形の中心x=320＝キャンバス中心）で、
+// 実物の裏面SVG（表の左右鏡像）と同じ鏡像になる。
+function facePts(pts, back, land) {
+    let p = mockPts(pts, land);
+    if (back) { const w = land ? MOCK_H : MOCK_W; p = p.map(([x, y]) => [w - x, y]); }
+    return p;
+}
+// 表面モック画面が使う点列（入れ替えONなら裏面の輪郭になる）
+function frontPts(pts) { return facePts(pts, swapActive(), mockLandscape); }
+// 裏面テキスト画面が使う点列（入れ替えONなら表面の輪郭になる）
+function backFacePts(pts) { return facePts(pts, !swapActive(), backLandscape); }
+// ===== 表示のフィット拡大（表示のみ。保存・書き出しの寸法と中身は従来通り） =====
+let viewFitEnabled = true;
+let mockView = { s: 1, tx: 0, ty: 0 };
+let backView = { s: 1, tx: 0, ty: 0 };
+// 金具（ナスカン・タブ・リング）の表示座標での外接矩形の角（フィット計算用）
+function hwDispPts(back, land) {
+    const hw = (TAG_SHAPES[tagShape] || {}).hw;
+    if (!hw) return [];
+    const rm = hw.ringR + hw.ringLW / 2;
+    const x0 = Math.min(hw.nasuX, hw.tabX, hw.ringCX - rm);
+    const x1 = Math.max(hw.nasuX + hw.nasuW, hw.tabX + hw.tabW, hw.ringCX + rm);
+    const y0 = Math.min(hw.nasuY, hw.tabY, hw.ringCY - rm);
+    const y1 = Math.max(hw.nasuY + hw.nasuH, hw.tabY + hw.tabH, hw.ringCY + rm);
+    return facePts([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], back, land);
+}
+// 点列全体がキャンバスに収まる最大スケール（拡大のみ・縮小はしない）と平行移動を返す
+function computeViewFit(ptsList, dims) {
+    if (!viewFitEnabled || ptsList.length === 0) return { s: 1, tx: 0, ty: 0 };
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    ptsList.forEach(([x, y]) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; });
+    if (!isFinite(x0) || x1 <= x0 || y1 <= y0) return { s: 1, tx: 0, ty: 0 };
+    const m = 20;
+    const s = Math.min((dims.w - 2 * m) / (x1 - x0), (dims.h - 2 * m) / (y1 - y0));
+    if (!(s > 1)) return { s: 1, tx: 0, ty: 0 };
+    return { s: s, tx: (dims.w - s * (x1 - x0)) / 2 - s * x0, ty: (dims.h - s * (y1 - y0)) / 2 - s * y0 };
+}
+// 縦向きでのステッチ枠の外接矩形（テキストの初期位置・移動範囲の計算用）
+function mockPortraitInner() {
+    const pts = facePts(MOCK_STITCH, swapActive(), false);
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const x0 = Math.min(...xs), y0 = Math.min(...ys);
+    return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+}
 
 // 古いSafari（iOS15以下）には無い roundRect の代替
 if (typeof CanvasRenderingContext2D !== "undefined" && !CanvasRenderingContext2D.prototype.roundRect) {
@@ -1251,10 +1395,46 @@ if (typeof CanvasRenderingContext2D !== "undefined" && !CanvasRenderingContext2D
     };
 }
 
+// ===== 扇形タグ・横向きの「直線辺を水平にする」補正回転 =====
+// 扇形の直線辺（本体輪郭 body[1]→body[4]）は、横向き変換 (x,y)->(MOCK_H-y, x) をかけると
+// ベクトル (-589, 247) になり約22.75°傾く。名前文字をこの辺に沿わせて決めやすいよう、
+// 横向きキャンバスの中心を軸に同角度だけ回して辺を水平にする（扇形×横向きのみ）。
+const FAN_LAND_CX = MOCK_H / 2, FAN_LAND_CY = MOCK_W / 2; // 横向きキャンバス(1200×640)の中心
+const FAN_LAND_TILT = (() => {
+    const b = TAG_SHAPES.fan.body;
+    if (!b || b.length < 5) return 0;
+    const ax = MOCK_H - b[1][1], ay = b[1][0]; // 直線辺の始点（横向き変換後）
+    const bx = MOCK_H - b[4][1], by = b[4][0]; // 直線辺の終点（横向き変換後）
+    return Math.atan2(by - ay, -(bx - ax));
+})();
+// 横向き変換後の座標へ補正回転をかける（扇形・横向き専用）
+function fanLandLevel(x, y) {
+    const c = Math.cos(FAN_LAND_TILT), s = Math.sin(FAN_LAND_TILT);
+    const dx = x - FAN_LAND_CX, dy = y - FAN_LAND_CY;
+    return [FAN_LAND_CX + c * dx - s * dy, FAN_LAND_CY + s * dx + c * dy];
+}
 function mockPts(pts, land) {
     const L = (typeof land === "boolean") ? land : mockLandscape;
     if (!L) return pts;
+    // 扇形だけ横向きを従来と180°逆にする（90°時計回り）：タブが右・直線辺が下に来て、名前の文字位置を決めやすい。
+    // さらに補正回転で直線辺を水平にする
+    if (tagShape === "fan") return pts.map(([x, y]) => fanLandLevel(MOCK_H - y, x));
     return pts.map(([x, y]) => [y, MOCK_W - x]); // 90°反時計回り＝タブが左に来る横向き
+}
+// 縦向き基準の座標（モック上部テキストの中心など）を表示向きの座標へ変換する。mockPtsと同じ規則
+function mockAnchorXY(px, py, land) {
+    if (!land) return [px, py];
+    if (tagShape === "fan") return fanLandLevel(MOCK_H - py, px);
+    return [py, MOCK_W - px];
+}
+// 表示上の移動量を縦向き基準の座標へ戻す（mockAnchorXYの逆変換）
+function mockDragDelta(dx, dy, land) {
+    if (!land) return [dx, dy];
+    if (tagShape === "fan") {
+        const c = Math.cos(FAN_LAND_TILT), s = Math.sin(FAN_LAND_TILT);
+        return [-s * dx + c * dy, -c * dx - s * dy];
+    }
+    return [-dy, dx];
 }
 function mockDims() {
     return mockLandscape ? { w: MOCK_H, h: MOCK_W } : { w: MOCK_W, h: MOCK_H };
@@ -1276,8 +1456,72 @@ function mockTracePath(ctx, pts, radii) {
     }
     ctx.closePath();
 }
+// ネームタグ（台形・扇形）用の金具一式を、縦向き・表側の座標で描く。
+// 横向き・裏面は変換行列で合わせる（本体の点列変換 mockPts/backPts と同じ規則）。
+// 描画内容: 上から ナスカン（簡易シルエット）→ リング → 革タブ → カシメ。
+// 金具の位置・大きさは TAG_SHAPES[tagShape].hw（実物SVGの実寸換算）を使う。
+function drawNametagHardware(ctx, back, land) {
+    const hw = (TAG_SHAPES[tagShape] || {}).hw;
+    if (!hw) return;
+    ctx.save();
+    if (tagShape === "fan") {
+        // 扇形の横向きは mockPts と同じく従来と180°逆（表: (x,y)->(MOCK_H-y, x)、裏: その左右反転 (x,y)->(y, x)）
+        // 横向きでは直線辺を水平にする補正回転を外側へ重ねる（裏面は左右反転と合成されるため回転方向が逆になる）
+        if (land) {
+            ctx.translate(FAN_LAND_CX, FAN_LAND_CY);
+            ctx.rotate(back ? -FAN_LAND_TILT : FAN_LAND_TILT);
+            ctx.translate(-FAN_LAND_CX, -FAN_LAND_CY);
+        }
+        if (!back && land) ctx.transform(0, 1, -1, 0, MOCK_H, 0);
+        else if (back && !land) ctx.transform(-1, 0, 0, 1, MOCK_W, 0);
+        else if (back && land) ctx.transform(0, 1, 1, 0, 0, 0);
+    }
+    else if (!back && land) ctx.transform(0, -1, 1, 0, 0, MOCK_W);
+    else if (back && !land) ctx.transform(-1, 0, 0, 1, MOCK_W, 0);
+    else if (back && land) ctx.transform(0, -1, -1, 0, MOCK_H, MOCK_W);
+    const metal = ctx.createLinearGradient(hw.nasuX, 0, hw.nasuX + hw.nasuW, 0);
+    metal.addColorStop(0, "#8f8b80");
+    metal.addColorStop(0.5, "#e8e4da");
+    metal.addColorStop(1, "#76726a");
+    // ナスカン本体
+    ctx.fillStyle = metal;
+    ctx.beginPath();
+    ctx.roundRect(hw.nasuX, hw.nasuY, hw.nasuW, hw.nasuH, hw.nasuW * 0.44);
+    ctx.fill();
+    // ナスカンのゲート（開閉レバー）の線
+    ctx.strokeStyle = "rgba(70,66,60,0.65)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(hw.nasuX + hw.nasuW * 0.62, hw.nasuY + hw.nasuH * 0.17);
+    ctx.lineTo(hw.nasuX + hw.nasuW * 0.62, hw.nasuY + hw.nasuH * 0.76);
+    ctx.stroke();
+    // リング
+    ctx.strokeStyle = metal;
+    ctx.lineWidth = hw.ringLW;
+    ctx.beginPath();
+    ctx.arc(hw.ringCX, hw.ringCY, hw.ringR, 0, Math.PI * 2);
+    ctx.stroke();
+    // 革タブ（黄）— 実寸30.5mm角
+    ctx.fillStyle = "#f0c41c";
+    ctx.strokeStyle = "#d9a90f";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(hw.tabX, hw.tabY, hw.tabW, hw.tabH, 10);
+    ctx.fill();
+    ctx.stroke();
+    // カシメ — 実寸位置・半径4.09mm換算
+    const snapGrad = ctx.createRadialGradient(hw.rivetX - hw.rivetR * 0.38, hw.rivetY - hw.rivetR * 0.38, hw.rivetR * 0.19, hw.rivetX, hw.rivetY, hw.rivetR * 1.24);
+    snapGrad.addColorStop(0, "#e8e4da");
+    snapGrad.addColorStop(0.6, "#a9a294");
+    snapGrad.addColorStop(1, "#6f6a5e");
+    ctx.fillStyle = snapGrad;
+    ctx.beginPath();
+    ctx.arc(hw.rivetX, hw.rivetY, hw.rivetR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
 function mockInnerRect() {
-    const pts = mockPts(MOCK_STITCH);
+    const pts = frontPts(MOCK_STITCH);
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs);
     const y0 = Math.min(...ys), y1 = Math.max(...ys);
@@ -1308,10 +1552,9 @@ function drawMockTextOn(ctx, stitchPts, color, land, multiply) {
     if (lines.length === 0) return;
     const px = mockTextCX;
     const py = mockTextCY;
-    const ax = land ? py : px;
-    const ay = land ? (MOCK_W - px) : py;
+    const [ax, ay] = mockAnchorXY(px, py, land);
     ctx.save();
-    mockTracePath(ctx, stitchPts, MOCK_RADII);
+    mockTracePath(ctx, stitchPts, MOCK_STITCH_RADII);
     ctx.clip();
     if (multiply) ctx.globalCompositeOperation = "multiply";
     ctx.fillStyle = color;
@@ -1325,10 +1568,25 @@ function drawMockTextOn(ctx, stitchPts, color, land, multiply) {
         ctx.strokeStyle = color;
         ctx.lineJoin = "round";
     }
-    lines.forEach(L => {
-        if (mockTextBold) ctx.strokeText(L.t, 0, L.dy);
-        ctx.fillText(L.t, 0, L.dy);
-    });
+    if (mockTextVertical && tagShape === "fan") {
+        // 縦書き：1行目が右の列、2行目が左の列。文字は上から下へ積む
+        const adv = mockTextSize * 1.12;
+        const colGap = mockTextSize * 1.4;
+        lines.forEach((L, li) => {
+            const chars = [...L.t];
+            const colX = (lines.length === 2) ? (li === 0 ? colGap / 2 : -colGap / 2) : 0;
+            chars.forEach((ch, ci) => {
+                const yy = (ci - (chars.length - 1) / 2) * adv;
+                if (mockTextBold) ctx.strokeText(ch, colX, yy);
+                ctx.fillText(ch, colX, yy);
+            });
+        });
+    } else {
+        lines.forEach(L => {
+            if (mockTextBold) ctx.strokeText(L.t, 0, L.dy);
+            ctx.fillText(L.t, 0, L.dy);
+        });
+    }
     ctx.restore();
     if (multiply) ctx.globalCompositeOperation = "source-over";
 }
@@ -1339,8 +1597,13 @@ function drawKeyholderMock() {
     const dims = mockDims();
     pc.width = dims.w; pc.height = dims.h;
     const ctx = pc.getContext("2d");
-    const body = mockPts(MOCK_BODY);
-    const stitch = mockPts(MOCK_STITCH);
+    const body = frontPts(MOCK_BODY);
+    const stitch = frontPts(MOCK_STITCH);
+    // 表示フィット拡大（表示のみ）
+    mockView = computeViewFit(body.concat(hwDispPts(swapActive(), mockLandscape)), dims);
+    ctx.save();
+    ctx.translate(mockView.tx, mockView.ty);
+    ctx.scale(mockView.s, mockView.s);
     // 革本体
     const grad = ctx.createLinearGradient(0, 0, dims.w, dims.h);
     grad.addColorStop(0, "#e3cdaa");
@@ -1355,7 +1618,7 @@ function drawKeyholderMock() {
     const inner = mockInnerRect();
     // 彫刻（ステッチ枠の形にクリップ、multiplyで革に焼いた質感）
     ctx.save();
-    mockTracePath(ctx, stitch, MOCK_RADII);
+    mockTracePath(ctx, stitch, MOCK_STITCH_RADII);
     ctx.clip();
     const fit = Math.min(inner.w / mockImg.naturalWidth, inner.h / mockImg.naturalHeight);
     const s = fit * mockScale;
@@ -1375,10 +1638,11 @@ function drawKeyholderMock() {
     ctx.strokeStyle = "#8a4b2a";
     ctx.lineWidth = 6;
     ctx.setLineDash([16, 11]);
-    mockTracePath(ctx, stitch, MOCK_RADII);
+    mockTracePath(ctx, stitch, MOCK_STITCH_RADII);
     ctx.stroke();
     ctx.restore();
-    // 金具タブ（黄）とホック
+    // 金具タブ（黄）とホック（ネームタグ形ではタブ＋リング＋ナスカン）
+    if (tagShape !== "keyholder") { drawNametagHardware(ctx, swapActive(), mockLandscape); ctx.restore(); return; }
     ctx.save();
     ctx.fillStyle = "#f0c41c";
     ctx.strokeStyle = "#d9a90f";
@@ -1397,6 +1661,7 @@ function drawKeyholderMock() {
     ctx.beginPath();
     ctx.arc(sc[0], sc[1], 29, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
     ctx.restore();
 }
 
@@ -1417,9 +1682,13 @@ function mockTextBBox(ctx, land) {
     lines.forEach(L => { w = Math.max(w, ctx.measureText(L.t).width); });
     ctx.restore();
     w += (mockTextBold ? mockTextSize * 0.1 : 0);
-    const h = mockTextSize + (lines.length - 1) * mockTextSize * 1.3;
-    const ccx = land ? mockTextCY : mockTextCX;
-    const ccy = land ? (MOCK_W - mockTextCX) : mockTextCY;
+    let h = mockTextSize + (lines.length - 1) * mockTextSize * 1.3;
+    if (mockTextVertical && tagShape === "fan") {
+        const maxLen = Math.max(...lines.map(L => [...L.t].length));
+        w = lines.length * mockTextSize * 1.4 + (mockTextBold ? mockTextSize * 0.1 : 0);
+        h = Math.max(1, maxLen) * mockTextSize * 1.12;
+    }
+    const [ccx, ccy] = mockAnchorXY(mockTextCX, mockTextCY, land);
     const pad = 18;
     return { x0: ccx - w / 2 - pad, x1: ccx + w / 2 + pad, y0: ccy - h / 2 - pad, y1: ccy + h / 2 + pad };
 }
@@ -1446,8 +1715,17 @@ function openKeyholderMock(srcDataUrl, label) {
                 '<button id="mockTateBtn" class="flex-1 py-2 rounded-xl font-bold text-sm bg-blue-600 text-white">縦</button>' +
                 '<button id="mockYokoBtn" class="flex-1 py-2 rounded-xl font-bold text-sm bg-slate-100 text-slate-500">横</button>' +
             '</div>' +
+            '<div class="flex gap-2">' +
+                '<button id="mockShapeKeyBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-blue-600 text-white">キーホルダー</button>' +
+                '<button id="mockShapeTrapBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">台形タグ</button>' +
+                '<button id="mockShapeFanBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">扇形タグ</button>' +
+            '</div>' +
+            '<div id="mockSwapRow" class="hidden items-center gap-2 px-1">' +
+                '<input id="mockSwapChk" type="checkbox" class="w-5 h-5 shrink-0">' +
+                '<label for="mockSwapChk" class="text-xs font-bold text-slate-600">表裏を入れ替える<span class="block text-[11px] font-normal text-slate-400">ONにすると、この画面が裏面（イラスト用）になり、裏面テキストの画面が表面（名前用）になります</span></label>' +
+            '</div>' +
             '<div class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
-                '<canvas id="mockCanvas" style="max-width:88%;max-height:52vh;width:auto;height:auto;touch-action:none;cursor:grab;"></canvas>' +
+                '<canvas id="mockCanvas" style="max-width:88%;max-height:60vh;width:auto;height:auto;touch-action:none;cursor:grab;"></canvas>' +
             '</div>' +
             '<p class="text-[11px] text-slate-400">絵も上の文字も、指でドラッグで移動、2本指でつまむと大きさが変わります。タブとホックの下には彫刻できません。</p>' +
             '<div>' +
@@ -1465,6 +1743,10 @@ function openKeyholderMock(srcDataUrl, label) {
                 '<div class="flex items-center gap-2">' +
                     '<select id="mockTextFontSel" class="flex-1 min-w-0 border-2 border-slate-200 rounded-xl px-2 py-2 text-xs font-bold text-slate-600">' + backFontOptions(mockTextFont) + '</select>' +
                     '<label class="flex items-center gap-1 text-xs font-bold text-slate-500 whitespace-nowrap"><input id="mockTextBoldChk" type="checkbox" class="w-4 h-4">太字</label>' +
+                '</div>' +
+                '<div id="mockDirRow" class="flex gap-2 hidden">' +
+                    '<button id="mockDirHBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">横書き</button>' +
+                    '<button id="mockDirVBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-blue-600 text-white">縦書き</button>' +
                 '</div>' +
                 '<p class="text-[11px] text-slate-400">文字はプレビュー上で直接ドラッグして移動、2本指でつまんで大きさを変えられます。</p>' +
             '</div>' +
@@ -1493,6 +1775,50 @@ function openKeyholderMock(srcDataUrl, label) {
         };
         document.getElementById("mockTateBtn").addEventListener("click", () => setOrient(false));
         document.getElementById("mockYokoBtn").addEventListener("click", () => setOrient(true));
+        // 形の切替（キーホルダー／台形タグ／扇形タグ）と、扇形での縦書き切替
+        const mockShapeBtns = { keyholder: document.getElementById("mockShapeKeyBtn"), trapezoid: document.getElementById("mockShapeTrapBtn"), fan: document.getElementById("mockShapeFanBtn") };
+        const paintMockShapeUI = () => {
+            Object.keys(mockShapeBtns).forEach(k => {
+                mockShapeBtns[k].className = "flex-1 py-2 rounded-xl font-bold text-xs " + (tagShape === k ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500");
+            });
+            const dirRow = document.getElementById("mockDirRow");
+            if (dirRow) dirRow.classList.toggle("hidden", tagShape !== "fan");
+            const dh = document.getElementById("mockDirHBtn"), dv = document.getElementById("mockDirVBtn");
+            if (dh && dv) {
+                dh.className = "flex-1 py-2 rounded-xl font-bold text-xs " + (!mockTextVertical ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500");
+                dv.className = "flex-1 py-2 rounded-xl font-bold text-xs " + (mockTextVertical ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500");
+            }
+            const sRow = document.getElementById("mockSwapRow");
+            if (sRow) {
+                const isTag = tagShape !== "keyholder";
+                sRow.classList.toggle("hidden", !isTag);
+                sRow.classList.toggle("flex", isTag);
+                const chk = document.getElementById("mockSwapChk");
+                if (chk) chk.checked = tagSwap;
+            }
+        };
+        const setMockShape = (s) => {
+            tagShape = s;
+            applyTagShape();
+            mockTextVertical = (s === "fan"); // 扇形は縦書きが初期状態
+            const inner = mockPortraitInner();
+            mockTextCX = inner.x + inner.w / 2;
+            mockTextCY = inner.y + inner.h / 2;
+            setOrient(mockLandscape);
+            paintMockShapeUI();
+        };
+        Object.keys(mockShapeBtns).forEach(k => mockShapeBtns[k].addEventListener("click", () => setMockShape(k)));
+        document.getElementById("mockDirHBtn").addEventListener("click", () => { mockTextVertical = false; paintMockShapeUI(); drawKeyholderMock(); });
+        document.getElementById("mockDirVBtn").addEventListener("click", () => { mockTextVertical = true; paintMockShapeUI(); drawKeyholderMock(); });
+        document.getElementById("mockSwapChk").addEventListener("change", (e) => { tagSwap = e.target.checked; drawKeyholderMock(); });
+        if (tagShape !== "keyholder") {
+            const inner0 = mockPortraitInner();
+            if (mockTextCX < inner0.x || mockTextCX > inner0.x + inner0.w || mockTextCY < inner0.y || mockTextCY > inner0.y + inner0.h) {
+                mockTextCX = inner0.x + inner0.w / 2;
+                mockTextCY = inner0.y + inner0.h / 2;
+            }
+        }
+        paintMockShapeUI();
         drawKeyholderMock();
         document.getElementById("mockSizeSlider").addEventListener("input", (e) => { mockScale = (parseInt(e.target.value, 10) || 100) / 100; document.getElementById("mockSizeVal").textContent = Math.round(mockScale * 100) + "%"; drawKeyholderMock(); });
         document.getElementById("mockRotSlider").addEventListener("input", (e) => { mockAngle = parseInt(e.target.value, 10) || 0; document.getElementById("mockRotVal").textContent = mockAngle + "°"; drawKeyholderMock(); });
@@ -1520,14 +1846,19 @@ function openKeyholderMock(srcDataUrl, label) {
         modal.addEventListener("click", (e) => { if (e.target === modal) closeKeyholderMock(); });
         document.getElementById("mockSaveBtn").addEventListener("click", (e) => {
             const pc = document.getElementById("mockCanvas");
-            triggerDownload(e, pc.toDataURL("image/png"), "keyholder_image.png");
+            viewFitEnabled = false; // 保存画像は従来通りの寸法・中身にする（表示拡大を切り、元のスケールで描き直してから保存）
+            drawKeyholderMock();
+            const url = pc.toDataURL("image/png");
+            viewFitEnabled = true;
+            drawKeyholderMock();
+            triggerDownload(e, url, "keyholder_image.png");
         });
         document.getElementById("mockSaveArtBtn").addEventListener("click", (e) => {
             if (!mockImg) return;
             if (mockText.trim() !== "" || mockText2.trim() !== "") {
                 // 文字入り：モックと同じ配置で、ステッチ枠内をそのまま彫刻用画像にする
                 const inner = mockInnerRect();
-                const stitch = mockPts(MOCK_STITCH);
+                const stitch = frontPts(MOCK_STITCH);
                 const K = 3;
                 const c = document.createElement("canvas");
                 c.width = Math.round(inner.w * K); c.height = Math.round(inner.h * K);
@@ -1537,7 +1868,7 @@ function openKeyholderMock(srcDataUrl, label) {
                 cx2.scale(K, K);
                 cx2.translate(-inner.x, -inner.y);
                 cx2.save();
-                mockTracePath(cx2, stitch, MOCK_RADII);
+                mockTracePath(cx2, stitch, MOCK_STITCH_RADII);
                 cx2.clip();
                 const fit = Math.min(inner.w / mockImg.naturalWidth, inner.h / mockImg.naturalHeight);
                 const s = fit * mockScale;
@@ -1570,10 +1901,15 @@ function openKeyholderMock(srcDataUrl, label) {
             const rect = pc.getBoundingClientRect();
             return { x: (cx - rect.left) * (pc.width / rect.width), y: (cy - rect.top) * (pc.height / rect.height) };
         };
+        // 表示フィット拡大を外して、ジオメトリ座標（640×1200空間）に戻す
+        const canvasGeomOf = (cx, cy) => {
+            const p = canvasPosOf(cx, cy);
+            return { x: (p.x - mockView.tx) / mockView.s, y: (p.y - mockView.ty) / mockView.s };
+        };
         const hitTextAt = (cx, cy) => {
             const bb = mockTextBBox(pc.getContext("2d"), mockLandscape);
             if (!bb) return false;
-            const p = canvasPosOf(cx, cy);
+            const p = canvasGeomOf(cx, cy);
             return p.x >= bb.x0 && p.x <= bb.x1 && p.y >= bb.y0 && p.y <= bb.y1;
         };
         pc.addEventListener("pointerdown", (e) => {
@@ -1585,7 +1921,7 @@ function openKeyholderMock(srcDataUrl, label) {
                 const bb = mockTextBBox(pc.getContext("2d"), mockLandscape);
                 let onText = false;
                 if (bb) {
-                    const p = canvasPosOf(mx, my);
+                    const p = canvasGeomOf(mx, my);
                     onText = p.x >= bb.x0 - 40 && p.x <= bb.x1 + 40 && p.y >= bb.y0 - 40 && p.y <= bb.y1 + 40;
                 }
                 const d0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -1628,14 +1964,24 @@ function openKeyholderMock(srcDataUrl, label) {
             if (!dragging) return;
             const rect = pc.getBoundingClientRect();
             const fx = pc.width / rect.width, fy = pc.height / rect.height;
-            const dx = (e.clientX - lastX) * fx, dy = (e.clientY - lastY) * fy;
+            const dx = (e.clientX - lastX) * fx / mockView.s, dy = (e.clientY - lastY) * fy / mockView.s;
             lastX = e.clientX; lastY = e.clientY;
             if (dragTarget === "text") {
-                const pdx = mockLandscape ? -dy : dx;
-                const pdy = mockLandscape ? dx : dy;
-                const halfB = mockTextBlockHalf();
-                mockTextCX = Math.max(100, Math.min(542, mockTextCX + pdx));
-                mockTextCY = Math.max(196 + halfB, Math.min(1122 - halfB, mockTextCY + pdy));
+                // 表示の移動量を縦向き基準の座標へ戻す（mockAnchorXYの逆変換）
+                const [pdx, pdy] = mockDragDelta(dx, dy, mockLandscape);
+                if (tagShape === "keyholder") {
+                    const halfB = mockTextBlockHalf();
+                    mockTextCX = Math.max(100, Math.min(542, mockTextCX + pdx));
+                    mockTextCY = Math.max(196 + halfB, Math.min(1122 - halfB, mockTextCY + pdy));
+                } else {
+                    // ネームタグ形：ステッチ枠の中だけを移動範囲にする
+                    const inner = mockPortraitInner();
+                    const bb = mockTextBBox(pc.getContext("2d"), false);
+                    let hw = 60, hh = mockTextBlockHalf();
+                    if (bb) { hw = (bb.x1 - bb.x0) / 2; hh = (bb.y1 - bb.y0) / 2; }
+                    mockTextCX = Math.max(inner.x + hw, Math.min(inner.x + inner.w - hw, mockTextCX + pdx));
+                    mockTextCY = Math.max(inner.y + hh, Math.min(inner.y + inner.h - hh, mockTextCY + pdy));
+                }
             } else {
                 mockDX += dx;
                 mockDY += dy;
@@ -1688,6 +2034,7 @@ let backLines = [
     { text: "", font: "", size: 100, dx: 0, dy: 0, bold: false }
 ];
 let backLandscape = false;
+let backTextVertical = false; // 扇形タグ用：裏面テキストの縦書き（扇形を選んだときだけ有効）
 let backActiveLine = 0;
 
 // フォントを端末に保存（IndexedDB）して次回も使えるようにする
@@ -1733,13 +2080,14 @@ function backPts(pts) {
     return mockPts(pts, backLandscape).map(([x, y]) => [dims.w - x, y]);
 }
 function backInnerRect() {
-    const pts = backPts(MOCK_STITCH);
+    const pts = backFacePts(MOCK_STITCH);
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
 function backLayout(ctx, frameW, frameH) {
     const items = [];
+    const vertical = backTextVertical && tagShape === "fan";
     backLines.forEach((l, idx) => {
         if (l.text.trim() === "") return;
         const fam = backFontFamily(l);
@@ -1749,11 +2097,25 @@ function backLayout(ctx, frameW, frameH) {
         px = px * (frameW * 0.88) / (l.bold ? w * 1.07 : w);
         px = Math.min(px, frameH * 0.30);
         px = px * (l.size / 100);
-        items.push({ idx: idx, text: l.text, font: fam, px: px, h: px * 1.32, dx: l.dx, dy: l.dy, bold: !!l.bold });
+        if (vertical) {
+            // 縦書き：文字数×行の高さが枠に収まる大きさにする。列は右から左へ並べる
+            const n = Math.max(1, [...l.text].length);
+            let vpx = Math.min((frameH * 0.84) / (n * 1.12), frameW * 0.30);
+            vpx = vpx * (l.size / 100);
+            items.push({ idx: idx, text: l.text, font: fam, px: vpx, w: vpx * 1.34, h: n * vpx * 1.12, cx: 0, dx: l.dx, dy: l.dy, bold: !!l.bold, vertical: true });
+        } else {
+            items.push({ idx: idx, text: l.text, font: fam, px: px, h: px * 1.32, dx: l.dx, dy: l.dy, bold: !!l.bold });
+        }
     });
-    const total = items.reduce((a, b) => a + b.h, 0);
-    let y = frameH / 2 - total / 2;
-    items.forEach(it => { it.cy = y + it.h / 2; y += it.h; });
+    if (vertical) {
+        const totalW = items.reduce((a, b) => a + b.w, 0);
+        let cxCur = totalW / 2;
+        items.forEach(it => { it.cx = cxCur - it.w / 2; cxCur -= it.w; it.cy = frameH / 2; });
+    } else {
+        const total = items.reduce((a, b) => a + b.h, 0);
+        let y = frameH / 2 - total / 2;
+        items.forEach(it => { it.cy = y + it.h / 2; y += it.h; });
+    }
     return items;
 }
 
@@ -1763,8 +2125,13 @@ function drawBackText(showGuide) {
     const dims = backDims();
     pc.width = dims.w; pc.height = dims.h;
     const ctx = pc.getContext("2d");
-    const body = backPts(MOCK_BODY);
-    const stitch = backPts(MOCK_STITCH);
+    const body = backFacePts(MOCK_BODY);
+    const stitch = backFacePts(MOCK_STITCH);
+    // 表示フィット拡大（表示のみ）
+    backView = computeViewFit(body.concat(hwDispPts(!swapActive(), backLandscape)), dims);
+    ctx.save();
+    ctx.translate(backView.tx, backView.ty);
+    ctx.scale(backView.s, backView.s);
     const grad = ctx.createLinearGradient(0, 0, dims.w, dims.h);
     grad.addColorStop(0, "#e3cdaa");
     grad.addColorStop(0.5, "#dbc39e");
@@ -1778,7 +2145,7 @@ function drawBackText(showGuide) {
     const inner = backInnerRect();
     const items = backLayout(ctx, inner.w, inner.h);
     ctx.save();
-    mockTracePath(ctx, stitch, MOCK_RADII);
+    mockTracePath(ctx, stitch, MOCK_STITCH_RADII);
     ctx.clip();
     ctx.globalCompositeOperation = "multiply";
     ctx.fillStyle = "#4a2f1d";
@@ -1786,6 +2153,22 @@ function drawBackText(showGuide) {
     ctx.textBaseline = "middle";
     items.forEach(it => {
         ctx.font = it.px + 'px "' + it.font + '", serif';
+        if (it.vertical) {
+            const tx = inner.x + inner.w / 2 + it.cx + it.dx;
+            const ty = inner.y + it.cy + it.dy;
+            const chars = [...it.text];
+            if (it.bold) {
+                ctx.lineWidth = it.px * 0.05;
+                ctx.strokeStyle = "#4a2f1d";
+                ctx.lineJoin = "round";
+            }
+            chars.forEach((ch, ci) => {
+                const yy = ty + (ci - (chars.length - 1) / 2) * it.px * 1.12;
+                if (it.bold) ctx.strokeText(ch, tx, yy);
+                ctx.fillText(ch, tx, yy);
+            });
+            return;
+        }
         const tx = inner.x + inner.w / 2 + it.dx;
         const ty = inner.y + it.cy + it.dy;
         if (it.bold) {
@@ -1807,9 +2190,10 @@ function drawBackText(showGuide) {
             ctx.strokeStyle = "rgba(37, 99, 235, 0.8)";
             ctx.lineWidth = 3;
             ctx.setLineDash([10, 8]);
-            const cxp = inner.x + inner.w / 2 + act.dx;
+            const cxp = inner.x + inner.w / 2 + (act.vertical ? act.cx : 0) + act.dx;
             const cyp = inner.y + act.cy + act.dy;
-            ctx.strokeRect(cxp - tw / 2 - 10, cyp - act.px * 0.62, tw + 20, act.px * 1.24);
+            if (act.vertical) ctx.strokeRect(cxp - act.w / 2 - 10, cyp - act.h / 2 - 10, act.w + 20, act.h + 20);
+            else ctx.strokeRect(cxp - tw / 2 - 10, cyp - act.px * 0.62, tw + 20, act.px * 1.24);
             ctx.restore();
         }
     }
@@ -1817,10 +2201,11 @@ function drawBackText(showGuide) {
     ctx.strokeStyle = "#8a4b2a";
     ctx.lineWidth = 6;
     ctx.setLineDash([16, 11]);
-    mockTracePath(ctx, stitch, MOCK_RADII);
+    mockTracePath(ctx, stitch, MOCK_STITCH_RADII);
     ctx.stroke();
     ctx.restore();
-    // タブとカシメ（裏面＝左右反転した位置）
+    // タブとカシメ（裏面＝左右反転した位置。ネームタグ形ではタブ＋リング＋ナスカン）
+    if (tagShape !== "keyholder") { drawNametagHardware(ctx, !swapActive(), backLandscape); ctx.restore(); return; }
     ctx.save();
     ctx.fillStyle = "#f0c41c";
     ctx.strokeStyle = "#d9a90f";
@@ -1839,6 +2224,7 @@ function drawBackText(showGuide) {
     ctx.beginPath();
     ctx.arc(sc[0], sc[1], 29, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
     ctx.restore();
 }
 
@@ -1880,11 +2266,24 @@ function openBackText() {
             '<button id="backTateBtn" class="flex-1 py-2 rounded-xl font-bold text-sm bg-blue-600 text-white">縦</button>' +
             '<button id="backYokoBtn" class="flex-1 py-2 rounded-xl font-bold text-sm bg-slate-100 text-slate-500">横</button>' +
         '</div>' +
-        '<div class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
-            '<canvas id="backCanvas" style="max-width:88%;max-height:36vh;width:auto;height:auto;touch-action:none;cursor:grab;"></canvas>' +
+        '<div class="flex gap-2">' +
+            '<button id="backShapeKeyBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-blue-600 text-white">キーホルダー</button>' +
+            '<button id="backShapeTrapBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">台形タグ</button>' +
+            '<button id="backShapeFanBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">扇形タグ</button>' +
         '</div>' +
-        '<p class="text-[11px] text-slate-400">裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。</p>' +
+        '<div id="backSwapRow" class="hidden items-center gap-2 px-1">' +
+            '<input id="backSwapChk" type="checkbox" class="w-5 h-5 shrink-0">' +
+            '<label for="backSwapChk" class="text-xs font-bold text-slate-600">表裏を入れ替える<span class="block text-[11px] font-normal text-slate-400">ONにすると、この画面が表面（名前用）になり、イラストの画面が裏面用になります</span></label>' +
+        '</div>' +
+        '<div class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
+            '<canvas id="backCanvas" style="max-width:88%;max-height:52vh;width:auto;height:auto;touch-action:none;cursor:grab;"></canvas>' +
+        '</div>' +
+        '<p id="backNoteText" class="text-[11px] text-slate-400">裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。</p>' +
         rowsHtml +
+        '<div id="backDirRow" class="flex gap-2 hidden">' +
+            '<button id="backDirHBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">横書き</button>' +
+            '<button id="backDirVBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-blue-600 text-white">縦書き</button>' +
+        '</div>' +
         '<button id="backLoadFontBtn" class="w-full py-2 rounded-xl border-2 border-amber-500 text-amber-600 font-bold text-xs">フォントを読み込む（TTF/OTF・この端末に保存されます）</button>' +
         '<input id="backFontFile" type="file" multiple class="hidden">' +
         '<div class="flex gap-2 pt-1">' +
@@ -1923,6 +2322,43 @@ function openBackText() {
     };
     document.getElementById("backTateBtn").addEventListener("click", () => setOrient(false));
     document.getElementById("backYokoBtn").addEventListener("click", () => setOrient(true));
+    // 形の切替（表面モックと共通の tagShape）と、扇形での縦書き切替
+    const backShapeBtns = { keyholder: document.getElementById("backShapeKeyBtn"), trapezoid: document.getElementById("backShapeTrapBtn"), fan: document.getElementById("backShapeFanBtn") };
+    const paintBackShapeUI = () => {
+        Object.keys(backShapeBtns).forEach(k => {
+            backShapeBtns[k].className = "flex-1 py-2 rounded-xl font-bold text-xs " + (tagShape === k ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500");
+        });
+        const dirRow = document.getElementById("backDirRow");
+        if (dirRow) dirRow.classList.toggle("hidden", tagShape !== "fan");
+        const dh = document.getElementById("backDirHBtn"), dv = document.getElementById("backDirVBtn");
+        if (dh && dv) {
+            dh.className = "flex-1 py-2 rounded-xl font-bold text-xs " + (!backTextVertical ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500");
+            dv.className = "flex-1 py-2 rounded-xl font-bold text-xs " + (backTextVertical ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500");
+        }
+        const sRow = document.getElementById("backSwapRow");
+        if (sRow) {
+            const isTag = tagShape !== "keyholder";
+            sRow.classList.toggle("hidden", !isTag);
+            sRow.classList.toggle("flex", isTag);
+            const chk = document.getElementById("backSwapChk");
+            if (chk) chk.checked = tagSwap;
+        }
+        const note = document.getElementById("backNoteText");
+        if (note) note.textContent = swapActive()
+            ? "表裏入れ替え中：この画面は表面（名前用）です。形とカシメは表面のまま表示しています。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。"
+            : "裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。";
+    };
+    Object.keys(backShapeBtns).forEach(k => backShapeBtns[k].addEventListener("click", () => {
+        tagShape = k;
+        applyTagShape();
+        backTextVertical = (k === "fan"); // 扇形は縦書きが初期状態
+        paintBackShapeUI();
+        redraw();
+    }));
+    document.getElementById("backDirHBtn").addEventListener("click", () => { backTextVertical = false; paintBackShapeUI(); redraw(); });
+    document.getElementById("backDirVBtn").addEventListener("click", () => { backTextVertical = true; paintBackShapeUI(); redraw(); });
+    document.getElementById("backSwapChk").addEventListener("change", (e) => { tagSwap = e.target.checked; paintBackShapeUI(); redraw(); });
+    paintBackShapeUI();
     document.getElementById("backCloseBtn").addEventListener("click", closeBackText);
     modal.addEventListener("click", (e) => { if (e.target === modal) closeBackText(); });
     backLines.forEach((l, i) => {
@@ -1957,10 +2393,13 @@ function openBackText() {
         e.target.value = "";
     });
     document.getElementById("backSaveMockBtn").addEventListener("click", (e) => {
+        viewFitEnabled = false; // 保存画像は従来通りの寸法・中身にする（表示拡大を切り、元のスケールで描き直してから保存）
         drawBackText(false);
         const pc = document.getElementById("backCanvas");
-        triggerDownload(e, pc.toDataURL("image/png"), "keyholder_back_image.png");
+        const url = pc.toDataURL("image/png");
+        viewFitEnabled = true;
         drawBackText(true);
+        triggerDownload(e, url, "keyholder_back_image.png");
     });
     document.getElementById("backSaveArtBtn").addEventListener("click", (e) => {
         const inner = backInnerRect();
@@ -1976,14 +2415,24 @@ function openBackText() {
         const items = backLayout(cx2, inner.w, inner.h);
         items.forEach(it => {
             cx2.font = (it.px * scale) + 'px "' + it.font + '", serif';
-            const ex = (inner.w / 2 + it.dx) * scale;
-            const ey = (it.cy + it.dy) * scale;
             if (it.bold) {
                 cx2.lineWidth = it.px * scale * 0.05;
                 cx2.strokeStyle = "#000000";
                 cx2.lineJoin = "round";
-                cx2.strokeText(it.text, ex, ey);
             }
+            if (it.vertical) {
+                const ex = (inner.w / 2 + it.cx + it.dx) * scale;
+                const chars = [...it.text];
+                chars.forEach((ch, ci) => {
+                    const ey = (it.cy + it.dy + (ci - (chars.length - 1) / 2) * it.px * 1.12) * scale;
+                    if (it.bold) cx2.strokeText(ch, ex, ey);
+                    cx2.fillText(ch, ex, ey);
+                });
+                return;
+            }
+            const ex = (inner.w / 2 + it.dx) * scale;
+            const ey = (it.cy + it.dy) * scale;
+            if (it.bold) cx2.strokeText(it.text, ex, ey);
             cx2.fillText(it.text, ex, ey);
         });
         triggerDownload(e, c.toDataURL("image/png"), "back_text.png");
@@ -2002,8 +2451,8 @@ function openBackText() {
         }
         // プレビューの文字をタッチしたら、その行を選択する
         const rect0 = pc.getBoundingClientRect();
-        const px0 = (e.clientX - rect0.left) * (pc.width / rect0.width);
-        const py0 = (e.clientY - rect0.top) * (pc.height / rect0.height);
+        const px0 = ((e.clientX - rect0.left) * (pc.width / rect0.width) - backView.tx) / backView.s;
+        const py0 = ((e.clientY - rect0.top) * (pc.height / rect0.height) - backView.ty) / backView.s;
         const inner0 = backInnerRect();
         const ctx0 = pc.getContext("2d");
         const items0 = backLayout(ctx0, inner0.w, inner0.h);
@@ -2011,9 +2460,11 @@ function openBackText() {
             const it = items0[k];
             ctx0.font = it.px + 'px "' + it.font + '", serif';
             const tw = ctx0.measureText(it.text).width;
-            const cxp = inner0.x + inner0.w / 2 + it.dx;
+            const cxp = inner0.x + inner0.w / 2 + (it.vertical ? it.cx : 0) + it.dx;
             const cyp = inner0.y + it.cy + it.dy;
-            if (Math.abs(px0 - cxp) <= tw / 2 + 26 && Math.abs(py0 - cyp) <= it.px * 0.78 + 18) { setActive(it.idx); break; }
+            const hitX = it.vertical ? (Math.abs(px0 - cxp) <= it.w / 2 + 26) : (Math.abs(px0 - cxp) <= tw / 2 + 26);
+            const hitY = it.vertical ? (Math.abs(py0 - cyp) <= it.h / 2 + 18) : (Math.abs(py0 - cyp) <= it.px * 0.78 + 18);
+            if (hitX && hitY) { setActive(it.idx); break; }
         }
         dragging = true; lastX = e.clientX; lastY = e.clientY; pc.setPointerCapture(e.pointerId);
     });
@@ -2030,8 +2481,8 @@ function openBackText() {
         }
         if (!dragging) return;
         const rect = pc.getBoundingClientRect();
-        backLines[backActiveLine].dx += (e.clientX - lastX) * (pc.width / rect.width);
-        backLines[backActiveLine].dy += (e.clientY - lastY) * (pc.height / rect.height);
+        backLines[backActiveLine].dx += (e.clientX - lastX) * (pc.width / rect.width) / backView.s;
+        backLines[backActiveLine].dy += (e.clientY - lastY) * (pc.height / rect.height) / backView.s;
         lastX = e.clientX; lastY = e.clientY;
         redraw();
     });
