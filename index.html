@@ -23,6 +23,9 @@
         @keyframes loader-dots1 { 0% { transform: scale(0); } 100% { transform: scale(1); } }
         @keyframes loader-dots3 { 0% { transform: scale(1); } 100% { transform: scale(0); } }
         @keyframes loader-dots2 { 0% { transform: translate(0, 0); } 100% { transform: translate(24px, 0); } }
+        /* 全画面編集モード：キャンバスの囲みを画面全体に広げる（表示だけの切替） */
+        .canvas-fs { position: fixed !important; inset: 0 !important; z-index: 120 !important; background: rgba(15,23,42,.95) !important; border-radius: 0 !important; padding: 10px !important; }
+        .canvas-fs canvas { max-width: 97vw !important; max-height: 94vh !important; }
     </style>
 </head>
 <body class="text-slate-800 antialiased min-h-screen flex flex-col">
@@ -1387,6 +1390,17 @@ function computeViewFit(ptsList, dims) {
 // 書き出し時は viewFitEnabled=false で合成ごと無効化され、元のスケールで描かれる（ズーム不干渉）。
 let mockZoom = { s: 1, tx: 0, ty: 0 };
 let backZoom = { s: 1, tx: 0, ty: 0 };
+// ===== 全画面編集モード（モック／裏面テキスト共通） =====
+// キャンバスの囲み（ラッパー）に .canvas-fs を付けて画面全体に広げるだけの表示切替。
+// キャンバスの画素・view 変換・保存処理には触らないので、編集状態（位置・大きさ・ズーム）は
+// 全画面の出入りでそのまま保たれ、書き出しは従来通り元のスケールで描かれる。
+let mockFs = false;
+let backFs = false;
+function setCanvasFs(wrapId, on) {
+    const w = document.getElementById(wrapId);
+    if (w) w.classList.toggle("canvas-fs", !!on);
+    return !!on;
+}
 let mockFit = { s: 1, tx: 0, ty: 0 };
 let backFit = { s: 1, tx: 0, ty: 0 };
 function composeView(fit, zoom) {
@@ -1403,6 +1417,13 @@ function clampZoomPan(z, dims) {
 // 縦向きでのステッチ枠の外接矩形（テキストの初期位置・移動範囲の計算用）
 function mockPortraitInner() {
     const pts = facePts(MOCK_STITCH, swapActive(), false);
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const x0 = Math.min(...xs), y0 = Math.min(...ys);
+    return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+}
+// 縦向きでの本体輪郭の外接矩形（モック上部テキストの移動範囲用：ステッチ枠より広く、本体の縁まで）
+function mockPortraitBody() {
+    const pts = facePts(MOCK_BODY, swapActive(), false);
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     const x0 = Math.min(...xs), y0 = Math.min(...ys);
     return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
@@ -1593,7 +1614,7 @@ function mockInnerRect() {
 function mockTextFamily() {
     return (mockTextFont && BACK_FONTS.some(f => f.id === mockTextFont)) ? mockTextFont : "sans-serif";
 }
-// 上部テキストを描く。縦向き基準の位置（タブ下端y=190より下、中心y=252〜552）を表示向きへ変換する
+// 上部テキストを描く。縦向き基準の位置（中心＝mockTextCX/CY、本体輪郭の範囲内）を表示向きへ変換する
 // 上部テキストの行リスト（最大2行・ブロック中心からのオフセット付き）
 function mockTextLines() {
     const ls = [mockText, mockText2].filter(t => t.trim() !== "");
@@ -1781,10 +1802,10 @@ function openKeyholderMock(srcDataUrl, label) {
                 '<input id="mockSwapChk" type="checkbox" class="w-5 h-5 shrink-0">' +
                 '<label for="mockSwapChk" class="text-xs font-bold text-slate-600">表裏を入れ替える<span class="block text-[11px] font-normal text-slate-400">ONにすると、この画面が裏面（イラスト用）になり、裏面テキストの画面が表面（名前用）になります</span></label>' +
             '</div>' +
-            '<div class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
+            '<div id="mockCanvasWrap" class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
                 '<canvas id="mockCanvas" style="max-width:88%;max-height:60vh;width:auto;height:auto;touch-action:none;cursor:grab;"></canvas>' +
             '</div>' +
-            '<p class="text-[11px] text-slate-400">絵も上の文字も、指でドラッグで移動、2本指でつまむと大きさが変わります。ダブルタップすると画面が2倍に広がります（ズーム中にもう一度ダブルタップで戻ります）。タブとホックの下には彫刻できません。</p>' +
+            '<p class="text-[11px] text-slate-400">絵も上の文字も、指でドラッグで移動、2本指でつまむと大きさが変わります。ダブルタップすると全画面で大きく編集できます（全画面でもう一度ダブルタップ、または外側の暗い部分をタップすると戻ります）。タブとホックの下には彫刻できません。</p>' +
             '<div>' +
                 '<label class="text-xs font-bold text-slate-400">大きさ <span id="mockSizeVal" class="text-blue-600">100%</span></label>' +
                 '<input id="mockSizeSlider" type="range" min="30" max="250" step="1" value="100" class="w-full">' +
@@ -1870,10 +1891,10 @@ function openKeyholderMock(srcDataUrl, label) {
         document.getElementById("mockDirVBtn").addEventListener("click", () => { mockTextVertical = true; paintMockShapeUI(); drawKeyholderMock(); });
         document.getElementById("mockSwapChk").addEventListener("change", (e) => { tagSwap = e.target.checked; resetZoom(mockZoom); drawKeyholderMock(); });
         if (tagShape !== "keyholder") {
-            const inner0 = mockPortraitInner();
-            if (mockTextCX < inner0.x || mockTextCX > inner0.x + inner0.w || mockTextCY < inner0.y || mockTextCY > inner0.y + inner0.h) {
-                mockTextCX = inner0.x + inner0.w / 2;
-                mockTextCY = inner0.y + inner0.h / 2;
+            const body0 = mockPortraitBody();
+            if (mockTextCX < body0.x || mockTextCX > body0.x + body0.w || mockTextCY < body0.y || mockTextCY > body0.y + body0.h) {
+                mockTextCX = body0.x + body0.w / 2;
+                mockTextCY = body0.y + body0.h / 2;
             }
         }
         paintMockShapeUI();
@@ -1952,6 +1973,10 @@ function openKeyholderMock(srcDataUrl, label) {
             triggerDownload(e, c.toDataURL("image/png"), "lineart_rotated.png");
         });
         const pc = document.getElementById("mockCanvas");
+        // 全画面編集モード：開くたびに解除状態から始め、囲みの外側（暗い部分）のタップで終える
+        mockFs = false;
+        const mockWrap = document.getElementById("mockCanvasWrap");
+        if (mockWrap) mockWrap.addEventListener("click", (e) => { if (mockFs && e.target === mockWrap) mockFs = setCanvasFs("mockCanvasWrap", false); });
         let dragging = false, lastX = 0, lastY = 0, dragTarget = "art";
         const mockPtrs = new Map();
         let pinch = null;
@@ -2067,25 +2092,12 @@ function openKeyholderMock(srcDataUrl, label) {
             if (dragTarget === "text") {
                 // 表示の移動量を縦向き基準の座標へ戻す（mockAnchorXYの逆変換）
                 const [pdx, pdy] = mockDragDelta(dx, dy, mockLandscape);
-                if (tagShape === "keyholder") {
-                    // 移動範囲は実物輪郭のステッチ枠＋タブ下端（hw）から決める（旧固定値 100..542／196..1122 は廃止）
-                    const inner = mockPortraitInner();
-                    const bb = mockTextBBox(pc.getContext("2d"), false);
-                    let hw2 = 60; const hh = mockTextBlockHalf();
-                    if (bb) hw2 = (bb.x1 - bb.x0) / 2;
-                    const kh = TAG_SHAPES.keyholder.hw;
-                    const topLim = Math.max(inner.y, kh ? kh.tabY + kh.tabH : inner.y) + hh;
-                    mockTextCX = Math.max(inner.x + hw2, Math.min(inner.x + inner.w - hw2, mockTextCX + pdx));
-                    mockTextCY = Math.max(topLim, Math.min(inner.y + inner.h - hh, mockTextCY + pdy));
-                } else {
-                    // ネームタグ形：ステッチ枠の中だけを移動範囲にする
-                    const inner = mockPortraitInner();
-                    const bb = mockTextBBox(pc.getContext("2d"), false);
-                    let hw = 60, hh = mockTextBlockHalf();
-                    if (bb) { hw = (bb.x1 - bb.x0) / 2; hh = (bb.y1 - bb.y0) / 2; }
-                    mockTextCX = Math.max(inner.x + hw, Math.min(inner.x + inner.w - hw, mockTextCX + pdx));
-                    mockTextCY = Math.max(inner.y + hh, Math.min(inner.y + inner.h - hh, mockTextCY + pdy));
-                }
+                // 移動範囲は全形共通で本体輪郭の外接矩形（革の縁から少し内側まで）。
+                // タブの下も含め本体の全域を動ける（ステッチ枠への制限とタブ回避は廃止）
+                const bodyR = mockPortraitBody();
+                const MGN = 24;
+                mockTextCX = Math.max(bodyR.x + MGN, Math.min(bodyR.x + bodyR.w - MGN, mockTextCX + pdx));
+                mockTextCY = Math.max(bodyR.y + MGN, Math.min(bodyR.y + bodyR.h - MGN, mockTextCY + pdy));
             } else {
                 mockDX += dx;
                 mockDY += dy;
@@ -2093,10 +2105,8 @@ function openKeyholderMock(srcDataUrl, label) {
             queueMockDraw();
         });
         const endMockPtr = (e) => {
-            // ダブルタップ：等倍時は文字以外ならどこでも、その点を中心に2倍ズーム
-            // （タグが画面の大半を占めて余白がほぼ無いため、確実に発動する入口として広く取る。
-            //   物の上にダブルタップの役割は従来無く、ドラッグ/ピンチとは競合しない）
-            // ズーム中は場所によらず等倍にリセット
+            // ダブルタップ：等倍時は全画面編集モードへ（文字の上は除く）。全画面中は全画面を終える。
+            // ズーム中（全画面でない時）は等倍にリセット。全画面の出入りでは編集状態（位置・大きさ・ズーム）は変えない
             const wasTap = dragging && (Date.now() - downAt) < 300 && movedPx < 12;
             const tapTarget = dragTarget, tapX = e.clientX, tapY = e.clientY;
             mockPtrs.delete(e.pointerId);
@@ -2105,21 +2115,14 @@ function openKeyholderMock(srcDataUrl, label) {
             if (!wasTap) return;
             const now = Date.now();
             const dbl = now - lastTapAt < 350;
-            if (mockZoom.s > 1) {
+            if (mockFs) {
+                if (dbl) { mockFs = setCanvasFs("mockCanvasWrap", false); lastTapAt = 0; }
+                else lastTapAt = now;
+            } else if (mockZoom.s > 1) {
                 if (dbl) { resetZoom(mockZoom); lastTapAt = 0; queueMockDraw(); }
                 else lastTapAt = now;
             } else if (tapTarget !== "text") {
-                if (dbl) {
-                    const gp = canvasGeomOf(tapX, tapY);
-                    const p = canvasPosOf(tapX, tapY);
-                    const ns = 2, ts = mockFit.s * ns;
-                    mockZoom.s = ns;
-                    mockZoom.tx = (p.x - ts * gp.x) - ns * mockFit.tx;
-                    mockZoom.ty = (p.y - ts * gp.y) - ns * mockFit.ty;
-                    clampZoomPan(mockZoom, mockDims());
-                    lastTapAt = 0;
-                    queueMockDraw();
-                }
+                if (dbl) { mockFs = setCanvasFs("mockCanvasWrap", true); lastTapAt = 0; }
                 else lastTapAt = now;
             } else {
                 lastTapAt = 0;
@@ -2403,10 +2406,10 @@ function openBackText() {
             '<input id="backSwapChk" type="checkbox" class="w-5 h-5 shrink-0">' +
             '<label for="backSwapChk" class="text-xs font-bold text-slate-600">表裏を入れ替える<span class="block text-[11px] font-normal text-slate-400">ONにすると、この画面が表面（名前用）になり、イラストの画面が裏面用になります</span></label>' +
         '</div>' +
-        '<div class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
+        '<div id="backCanvasWrap" class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
             '<canvas id="backCanvas" style="max-width:88%;max-height:52vh;width:auto;height:auto;touch-action:none;cursor:grab;"></canvas>' +
         '</div>' +
-        '<p id="backNoteText" class="text-[11px] text-slate-400">裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。余白をダブルタップすると画面が2倍に広がります（ズーム中にもう一度ダブルタップで戻ります）。</p>' +
+        '<p id="backNoteText" class="text-[11px] text-slate-400">裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。余白をダブルタップすると全画面で大きく編集できます（全画面でもう一度ダブルタップ、または外側の暗い部分をタップすると戻ります）。</p>' +
         rowsHtml +
         '<div id="backDirRow" class="flex gap-2 hidden">' +
             '<button id="backDirHBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">横書き</button>' +
@@ -2474,8 +2477,8 @@ function openBackText() {
         }
         const note = document.getElementById("backNoteText");
         if (note) note.textContent = swapActive()
-            ? "表裏入れ替え中：この画面は表面（名前用）です。形とカシメは表面のまま表示しています。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。余白をダブルタップすると画面が2倍に広がります（ズーム中にもう一度ダブルタップで戻ります）。"
-            : "裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。余白をダブルタップすると画面が2倍に広がります（ズーム中にもう一度ダブルタップで戻ります）。";
+            ? "表裏入れ替え中：この画面は表面（名前用）です。形とカシメは表面のまま表示しています。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。余白をダブルタップすると全画面で大きく編集できます（全画面でもう一度ダブルタップ、または外側の暗い部分をタップすると戻ります）。"
+            : "裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。余白をダブルタップすると全画面で大きく編集できます（全画面でもう一度ダブルタップ、または外側の暗い部分をタップすると戻ります）。";
     };
     Object.keys(backShapeBtns).forEach(k => backShapeBtns[k].addEventListener("click", () => {
         tagShape = k;
@@ -2568,6 +2571,10 @@ function openBackText() {
         triggerDownload(e, c.toDataURL("image/png"), "back_text.png");
     });
     const pc = document.getElementById("backCanvas");
+    // 全画面編集モード：開くたびに解除状態から始め、囲みの外側（暗い部分）のタップで終える
+    backFs = false;
+    const backWrap = document.getElementById("backCanvasWrap");
+    if (backWrap) backWrap.addEventListener("click", (e) => { if (backFs && e.target === backWrap) backFs = setCanvasFs("backCanvasWrap", false); });
     let dragging = false, lastX = 0, lastY = 0;
     const backPtrs = new Map();
     let backPinch = null;
@@ -2673,8 +2680,8 @@ function openBackText() {
         redraw();
     });
     const endBackPtr = (e) => {
-        // ダブルタップ：等倍時は余白→その点を中心に2倍ズーム（確実に発動する入口）、
-        // ズーム中は場所によらず等倍にリセット
+        // ダブルタップ：等倍時は余白→全画面編集モードへ。全画面中は全画面を終える。
+        // ズーム中（全画面でない時）は等倍にリセット。全画面の出入りでは編集状態は変えない
         const wasTap = dragging && (Date.now() - backDownAt) < 300 && backMovedPx < 12;
         const tapMode = backDragMode, tapX = e.clientX, tapY = e.clientY;
         backPtrs.delete(e.pointerId);
@@ -2683,21 +2690,14 @@ function openBackText() {
         if (!wasTap) return;
         const now = Date.now();
         const dbl = now - backLastTapAt < 350;
-        if (backZoom.s > 1) {
+        if (backFs) {
+            if (dbl) { backFs = setCanvasFs("backCanvasWrap", false); backLastTapAt = 0; }
+            else backLastTapAt = now;
+        } else if (backZoom.s > 1) {
             if (dbl) { resetZoom(backZoom); backLastTapAt = 0; redraw(); }
             else backLastTapAt = now;
         } else if (tapMode === "pan") {
-            if (dbl) {
-                const gp = backGeomOf(tapX, tapY);
-                const p = backPosOf(tapX, tapY);
-                const ns = 2, ts = backFit.s * ns;
-                backZoom.s = ns;
-                backZoom.tx = (p.x - ts * gp.x) - ns * backFit.tx;
-                backZoom.ty = (p.y - ts * gp.y) - ns * backFit.ty;
-                clampZoomPan(backZoom, backDims());
-                backLastTapAt = 0;
-                redraw();
-            }
+            if (dbl) { backFs = setCanvasFs("backCanvasWrap", true); backLastTapAt = 0; }
             else backLastTapAt = now;
         } else {
             backLastTapAt = 0;
