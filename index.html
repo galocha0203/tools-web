@@ -1223,6 +1223,7 @@ function openRotateTool(srcDataUrl, filename, applyMode) {
 
 // ===== キーホルダー仕上がりイメージ（ステッチ枠に収まるか確認・お客さん提示用） =====
 let mockImg = null;
+let lastMockSrc = null; // 直前にモックで開いた画像。同じ画像を開き直したときは配置を保持するために使う
 let mockScale = 1, mockDX = 0, mockDY = 0, mockAngle = 0;
 let mockLabel = "";
 let mockLandscape = false;
@@ -1774,9 +1775,16 @@ function openKeyholderMock(srcDataUrl, label) {
     if (!srcDataUrl) return;
     closeKeyholderMock();
     mockLabel = label || "";
-    mockScale = 1; mockDX = 0; mockDY = 30; mockAngle = 0;
+    // 同じ画像を開き直した場合は、イラストの配置（大きさ・位置・回転）と向きを保持する。
+    // 以前は開くたびにイラストだけ初期状態に戻るのに文字の位置は残っていたため、
+    // 配置したモックと彫刻用画像のレイアウトがずれてしまった（文字と絵の間が空く）。
+    const sameImg = (srcDataUrl === lastMockSrc);
+    lastMockSrc = srcDataUrl;
+    if (!sameImg) {
+        mockScale = 1; mockDX = 0; mockDY = 30; mockAngle = 0;
+        mockLandscape = false;
+    }
     resetZoom(mockZoom);
-    mockLandscape = false;
     const img = new Image();
     img.onload = () => {
         mockImg = img;
@@ -1837,13 +1845,14 @@ function openKeyholderMock(srcDataUrl, label) {
         '</div>';
         document.body.appendChild(modal);
         const setOrient = (land) => {
+            // 向きの切替ではイラストの配置（大きさ・位置・回転）は保持する。
+            // 以前はここで初期状態に戻していたため、文字だけ配置が残ってレイアウトがずれていた。
             mockLandscape = land;
-            mockScale = 1; mockDX = 0; mockDY = land ? 0 : 30; mockAngle = 0;
             resetZoom(mockZoom);
-            document.getElementById("mockSizeSlider").value = 100;
-            document.getElementById("mockRotSlider").value = 0;
-            document.getElementById("mockSizeVal").textContent = "100%";
-            document.getElementById("mockRotVal").textContent = "0°";
+            document.getElementById("mockSizeSlider").value = Math.round(mockScale * 100);
+            document.getElementById("mockRotSlider").value = mockAngle;
+            document.getElementById("mockSizeVal").textContent = Math.round(mockScale * 100) + "%";
+            document.getElementById("mockRotVal").textContent = mockAngle + "°";
             const t = document.getElementById("mockTateBtn");
             const y = document.getElementById("mockYokoBtn");
             t.className = "flex-1 py-2 rounded-xl font-bold text-sm " + (!land ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500");
@@ -1880,6 +1889,7 @@ function openKeyholderMock(srcDataUrl, label) {
             tagShape = s;
             applyTagShape();
             mockTextVertical = (s === "fan"); // 扇形は縦書きが初期状態
+            mockScale = 1; mockDX = 0; mockDY = mockLandscape ? 0 : 30; mockAngle = 0; // 形を変えたらイラスト配置は初期状態に戻す（従来通り）
             const inner = mockPortraitInner();
             mockTextCX = inner.x + inner.w / 2;
             mockTextCY = inner.y + inner.h / 2;
@@ -1898,7 +1908,7 @@ function openKeyholderMock(srcDataUrl, label) {
             }
         }
         paintMockShapeUI();
-        drawKeyholderMock();
+        setOrient(mockLandscape); // 開いた直後の向き・スライダー表示を現在の状態に合わせる（開き直し時は保持した向きで開く）
         document.getElementById("mockSizeSlider").addEventListener("input", (e) => { mockScale = (parseInt(e.target.value, 10) || 100) / 100; document.getElementById("mockSizeVal").textContent = Math.round(mockScale * 100) + "%"; drawKeyholderMock(); });
         document.getElementById("mockRotSlider").addEventListener("input", (e) => { mockAngle = parseInt(e.target.value, 10) || 0; document.getElementById("mockRotVal").textContent = mockAngle + "°"; drawKeyholderMock(); });
         const mtInput = document.getElementById("mockTextInput");
@@ -1920,7 +1930,7 @@ function openKeyholderMock(srcDataUrl, label) {
                 if (sel && BACK_FONTS.length > 0) { sel.innerHTML = backFontOptions(mockTextFont); if (mockTextFont) sel.value = mockTextFont; drawKeyholderMock(); }
             });
         }
-        document.getElementById("mockResetBtn").addEventListener("click", () => setOrient(mockLandscape));
+        document.getElementById("mockResetBtn").addEventListener("click", () => { mockScale = 1; mockDX = 0; mockDY = mockLandscape ? 0 : 30; mockAngle = 0; setOrient(mockLandscape); });
         document.getElementById("mockCloseBtn").addEventListener("click", closeKeyholderMock);
         modal.addEventListener("click", (e) => { if (e.target === modal) closeKeyholderMock(); });
         document.getElementById("mockSaveBtn").addEventListener("click", (e) => {
