@@ -1395,18 +1395,46 @@ if (typeof CanvasRenderingContext2D !== "undefined" && !CanvasRenderingContext2D
     };
 }
 
+// ===== 扇形タグ・横向きの「直線辺を水平にする」補正回転 =====
+// 扇形の直線辺（本体輪郭 body[1]→body[4]）は、横向き変換 (x,y)->(MOCK_H-y, x) をかけると
+// ベクトル (-589, 247) になり約22.75°傾く。名前文字をこの辺に沿わせて決めやすいよう、
+// 横向きキャンバスの中心を軸に同角度だけ回して辺を水平にする（扇形×横向きのみ）。
+const FAN_LAND_CX = MOCK_H / 2, FAN_LAND_CY = MOCK_W / 2; // 横向きキャンバス(1200×640)の中心
+const FAN_LAND_TILT = (() => {
+    const b = TAG_SHAPES.fan.body;
+    if (!b || b.length < 5) return 0;
+    const ax = MOCK_H - b[1][1], ay = b[1][0]; // 直線辺の始点（横向き変換後）
+    const bx = MOCK_H - b[4][1], by = b[4][0]; // 直線辺の終点（横向き変換後）
+    return Math.atan2(by - ay, -(bx - ax));
+})();
+// 横向き変換後の座標へ補正回転をかける（扇形・横向き専用）
+function fanLandLevel(x, y) {
+    const c = Math.cos(FAN_LAND_TILT), s = Math.sin(FAN_LAND_TILT);
+    const dx = x - FAN_LAND_CX, dy = y - FAN_LAND_CY;
+    return [FAN_LAND_CX + c * dx - s * dy, FAN_LAND_CY + s * dx + c * dy];
+}
 function mockPts(pts, land) {
     const L = (typeof land === "boolean") ? land : mockLandscape;
     if (!L) return pts;
-    // 扇形だけ横向きを従来と180°逆にする（90°時計回り）：タブが右・直線辺が下に来て、名前の文字位置を決めやすい
-    if (tagShape === "fan") return pts.map(([x, y]) => [MOCK_H - y, x]);
+    // 扇形だけ横向きを従来と180°逆にする（90°時計回り）：タブが右・直線辺が下に来て、名前の文字位置を決めやすい。
+    // さらに補正回転で直線辺を水平にする
+    if (tagShape === "fan") return pts.map(([x, y]) => fanLandLevel(MOCK_H - y, x));
     return pts.map(([x, y]) => [y, MOCK_W - x]); // 90°反時計回り＝タブが左に来る横向き
 }
 // 縦向き基準の座標（モック上部テキストの中心など）を表示向きの座標へ変換する。mockPtsと同じ規則
 function mockAnchorXY(px, py, land) {
     if (!land) return [px, py];
-    if (tagShape === "fan") return [MOCK_H - py, px];
+    if (tagShape === "fan") return fanLandLevel(MOCK_H - py, px);
     return [py, MOCK_W - px];
+}
+// 表示上の移動量を縦向き基準の座標へ戻す（mockAnchorXYの逆変換）
+function mockDragDelta(dx, dy, land) {
+    if (!land) return [dx, dy];
+    if (tagShape === "fan") {
+        const c = Math.cos(FAN_LAND_TILT), s = Math.sin(FAN_LAND_TILT);
+        return [-s * dx + c * dy, -c * dx - s * dy];
+    }
+    return [-dy, dx];
 }
 function mockDims() {
     return mockLandscape ? { w: MOCK_H, h: MOCK_W } : { w: MOCK_W, h: MOCK_H };
@@ -1438,6 +1466,12 @@ function drawNametagHardware(ctx, back, land) {
     ctx.save();
     if (tagShape === "fan") {
         // 扇形の横向きは mockPts と同じく従来と180°逆（表: (x,y)->(MOCK_H-y, x)、裏: その左右反転 (x,y)->(y, x)）
+        // 横向きでは直線辺を水平にする補正回転を外側へ重ねる（裏面は左右反転と合成されるため回転方向が逆になる）
+        if (land) {
+            ctx.translate(FAN_LAND_CX, FAN_LAND_CY);
+            ctx.rotate(back ? -FAN_LAND_TILT : FAN_LAND_TILT);
+            ctx.translate(-FAN_LAND_CX, -FAN_LAND_CY);
+        }
         if (!back && land) ctx.transform(0, 1, -1, 0, MOCK_H, 0);
         else if (back && !land) ctx.transform(-1, 0, 0, 1, MOCK_W, 0);
         else if (back && land) ctx.transform(0, 1, 1, 0, 0, 0);
@@ -1933,9 +1967,8 @@ function openKeyholderMock(srcDataUrl, label) {
             const dx = (e.clientX - lastX) * fx / mockView.s, dy = (e.clientY - lastY) * fy / mockView.s;
             lastX = e.clientX; lastY = e.clientY;
             if (dragTarget === "text") {
-                // 表示の移動量を縦向き基準の座標へ戻す（mockAnchorXYの逆変換。扇形の横向きだけ符号が逆）
-                const pdx = !mockLandscape ? dx : (tagShape === "fan" ? dy : -dy);
-                const pdy = !mockLandscape ? dy : (tagShape === "fan" ? -dx : dx);
+                // 表示の移動量を縦向き基準の座標へ戻す（mockAnchorXYの逆変換）
+                const [pdx, pdy] = mockDragDelta(dx, dy, mockLandscape);
                 if (tagShape === "keyholder") {
                     const halfB = mockTextBlockHalf();
                     mockTextCX = Math.max(100, Math.min(542, mockTextCX + pdx));
