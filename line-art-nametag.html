@@ -1662,6 +1662,14 @@ function drawKeyholderMock() {
     if (pc.width !== dims.w) pc.width = dims.w;
     if (pc.height !== dims.h) pc.height = dims.h;
     const ctx = pc.getContext("2d");
+    // フレーム開始時は変換を初期状態に戻し、全面を消去してから描く。
+    // 以前は毎回の width/height 再代入が暗黙に消去していたが、その再代入をやめたため、
+    // 消去しないと前フレームが残り、描画が累積してしまう（ゴースト/渦巻き状の残像）。
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([]);
+    ctx.clearRect(0, 0, pc.width, pc.height);
     const body = frontPts(MOCK_BODY);
     const stitch = frontPts(MOCK_STITCH);
     // 表示フィット拡大＋ピンチズーム（表示のみ）
@@ -1776,7 +1784,7 @@ function openKeyholderMock(srcDataUrl, label) {
             '<div class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
                 '<canvas id="mockCanvas" style="max-width:88%;max-height:60vh;width:auto;height:auto;touch-action:none;cursor:grab;"></canvas>' +
             '</div>' +
-            '<p class="text-[11px] text-slate-400">絵も上の文字も、指でドラッグで移動、2本指でつまむと大きさが変わります。タブとホックの下には彫刻できません。</p>' +
+            '<p class="text-[11px] text-slate-400">絵も上の文字も、指でドラッグで移動、2本指でつまむと大きさが変わります。ダブルタップすると画面が2倍に広がります（ズーム中にもう一度ダブルタップで戻ります）。タブとホックの下には彫刻できません。</p>' +
             '<div>' +
                 '<label class="text-xs font-bold text-slate-400">大きさ <span id="mockSizeVal" class="text-blue-600">100%</span></label>' +
                 '<input id="mockSizeSlider" type="range" min="30" max="250" step="1" value="100" class="w-full">' +
@@ -1981,9 +1989,12 @@ function openKeyholderMock(srcDataUrl, label) {
                 const gp = canvasGeomOf(mx, my);
                 const bb = mockTextBBox(pc.getContext("2d"), mockLandscape);
                 // ピンチの対象は中点で決める：文字の上→文字、タグの上→イラスト、それ以外（余白）→画面ズーム
+                // ただしズーム中は場所によらず画面ズームの調整にする
                 let target = "zoom";
-                if (bb && gp.x >= bb.x0 - 80 && gp.x <= bb.x1 + 80 && gp.y >= bb.y0 - 80 && gp.y <= bb.y1 + 80) target = "text";
-                else if (inBodyArea(gp, 30)) target = "art";
+                if (mockZoom.s <= 1) {
+                    if (bb && gp.x >= bb.x0 - 80 && gp.x <= bb.x1 + 80 && gp.y >= bb.y0 - 80 && gp.y <= bb.y1 + 80) target = "text";
+                    else if (inBodyArea(gp, 30)) target = "art";
+                }
                 pinch = { target: target, d: d0, size: mockTextSize, scale: mockScale, zoom: { s: mockZoom.s, tx: mockZoom.tx, ty: mockZoom.ty }, geom: gp };
                 dragging = false;
                 return;
@@ -2082,15 +2093,36 @@ function openKeyholderMock(srcDataUrl, label) {
             queueMockDraw();
         });
         const endMockPtr = (e) => {
-            // 余白のダブルタップでズームを等倍にリセット（対象を掴んだタップは数えない）
-            const wasTap = dragging && dragTarget === "pan" && (Date.now() - downAt) < 300 && movedPx < 12;
+            // ダブルタップ：等倍時は文字以外ならどこでも、その点を中心に2倍ズーム
+            // （タグが画面の大半を占めて余白がほぼ無いため、確実に発動する入口として広く取る。
+            //   物の上にダブルタップの役割は従来無く、ドラッグ/ピンチとは競合しない）
+            // ズーム中は場所によらず等倍にリセット
+            const wasTap = dragging && (Date.now() - downAt) < 300 && movedPx < 12;
+            const tapTarget = dragTarget, tapX = e.clientX, tapY = e.clientY;
             mockPtrs.delete(e.pointerId);
             if (mockPtrs.size < 2) pinch = null;
             dragging = false;
-            if (wasTap) {
-                const now = Date.now();
-                if (now - lastTapAt < 350) { resetZoom(mockZoom); lastTapAt = 0; queueMockDraw(); }
+            if (!wasTap) return;
+            const now = Date.now();
+            const dbl = now - lastTapAt < 350;
+            if (mockZoom.s > 1) {
+                if (dbl) { resetZoom(mockZoom); lastTapAt = 0; queueMockDraw(); }
                 else lastTapAt = now;
+            } else if (tapTarget !== "text") {
+                if (dbl) {
+                    const gp = canvasGeomOf(tapX, tapY);
+                    const p = canvasPosOf(tapX, tapY);
+                    const ns = 2, ts = mockFit.s * ns;
+                    mockZoom.s = ns;
+                    mockZoom.tx = (p.x - ts * gp.x) - ns * mockFit.tx;
+                    mockZoom.ty = (p.y - ts * gp.y) - ns * mockFit.ty;
+                    clampZoomPan(mockZoom, mockDims());
+                    lastTapAt = 0;
+                    queueMockDraw();
+                }
+                else lastTapAt = now;
+            } else {
+                lastTapAt = 0;
             }
         };
         pc.addEventListener("pointerup", endMockPtr);
@@ -2231,6 +2263,12 @@ function drawBackText(showGuide) {
     if (pc.width !== dims.w) pc.width = dims.w;
     if (pc.height !== dims.h) pc.height = dims.h;
     const ctx = pc.getContext("2d");
+    // フレーム開始時は変換を初期状態に戻し、全面を消去してから描く（モック画面と同じ）。
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([]);
+    ctx.clearRect(0, 0, pc.width, pc.height);
     const body = backFacePts(MOCK_BODY);
     const stitch = backFacePts(MOCK_STITCH);
     // 表示フィット拡大＋ピンチズーム（表示のみ）
@@ -2368,7 +2406,7 @@ function openBackText() {
         '<div class="flex items-center justify-center bg-slate-100 rounded-2xl p-2">' +
             '<canvas id="backCanvas" style="max-width:88%;max-height:52vh;width:auto;height:auto;touch-action:none;cursor:grab;"></canvas>' +
         '</div>' +
-        '<p id="backNoteText" class="text-[11px] text-slate-400">裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。</p>' +
+        '<p id="backNoteText" class="text-[11px] text-slate-400">裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。余白をダブルタップすると画面が2倍に広がります（ズーム中にもう一度ダブルタップで戻ります）。</p>' +
         rowsHtml +
         '<div id="backDirRow" class="flex gap-2 hidden">' +
             '<button id="backDirHBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">横書き</button>' +
@@ -2436,8 +2474,8 @@ function openBackText() {
         }
         const note = document.getElementById("backNoteText");
         if (note) note.textContent = swapActive()
-            ? "表裏入れ替え中：この画面は表面（名前用）です。形とカシメは表面のまま表示しています。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。"
-            : "裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。";
+            ? "表裏入れ替え中：この画面は表面（名前用）です。形とカシメは表面のまま表示しています。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。余白をダブルタップすると画面が2倍に広がります（ズーム中にもう一度ダブルタップで戻ります）。"
+            : "裏面なのでカシメと形は表と左右逆です。プレビューの文字をタッチするとその行が選ばれます。ドラッグで移動、2本指でつまむと大きさが変わります（青い点線が目安）。余白をダブルタップすると画面が2倍に広がります（ズーム中にもう一度ダブルタップで戻ります）。";
     };
     Object.keys(backShapeBtns).forEach(k => backShapeBtns[k].addEventListener("click", () => {
         tagShape = k;
@@ -2573,7 +2611,8 @@ function openBackText() {
             const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
             const d0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
             // ピンチの対象は中点で決める：行の上→その行の大きさ、それ以外→画面ズーム
-            const hit = hitLineAt(mx, my);
+            // ただしズーム中は場所によらず画面ズームの調整にする
+            const hit = backZoom.s > 1 ? null : hitLineAt(mx, my);
             if (hit) {
                 setActive(hit.idx);
                 backPinch = { target: "line", d: d0, size: backLines[hit.idx].size };
@@ -2634,15 +2673,34 @@ function openBackText() {
         redraw();
     });
     const endBackPtr = (e) => {
-        // 余白のダブルタップでズームを等倍にリセット
-        const wasTap = dragging && backDragMode === "pan" && (Date.now() - backDownAt) < 300 && backMovedPx < 12;
+        // ダブルタップ：等倍時は余白→その点を中心に2倍ズーム（確実に発動する入口）、
+        // ズーム中は場所によらず等倍にリセット
+        const wasTap = dragging && (Date.now() - backDownAt) < 300 && backMovedPx < 12;
+        const tapMode = backDragMode, tapX = e.clientX, tapY = e.clientY;
         backPtrs.delete(e.pointerId);
         if (backPtrs.size < 2) backPinch = null;
         dragging = false;
-        if (wasTap) {
-            const now = Date.now();
-            if (now - backLastTapAt < 350) { resetZoom(backZoom); backLastTapAt = 0; redraw(); }
+        if (!wasTap) return;
+        const now = Date.now();
+        const dbl = now - backLastTapAt < 350;
+        if (backZoom.s > 1) {
+            if (dbl) { resetZoom(backZoom); backLastTapAt = 0; redraw(); }
             else backLastTapAt = now;
+        } else if (tapMode === "pan") {
+            if (dbl) {
+                const gp = backGeomOf(tapX, tapY);
+                const p = backPosOf(tapX, tapY);
+                const ns = 2, ts = backFit.s * ns;
+                backZoom.s = ns;
+                backZoom.tx = (p.x - ts * gp.x) - ns * backFit.tx;
+                backZoom.ty = (p.y - ts * gp.y) - ns * backFit.ty;
+                clampZoomPan(backZoom, backDims());
+                backLastTapAt = 0;
+                redraw();
+            }
+            else backLastTapAt = now;
+        } else {
+            backLastTapAt = 0;
         }
     };
     pc.addEventListener("pointerup", endBackPtr);
