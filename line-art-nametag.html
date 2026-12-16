@@ -1239,10 +1239,22 @@ const MOCK_W = 640, MOCK_H = 1200;
 const TAG_SHAPES = {
     keyholder: {
         label: "キーホルダー",
-        // 実物写真からトレースした、少しズレた四角形（本体・ステッチ枠）
-        body: [[26, 8], [598, 24], [628, 1178], [10, 1154]],
-        stitch: [[74, 56], [556, 74], [584, 1128], [58, 1104]],
-        radii: [22, 16, 26, 18]
+        // 実物SVG（2026-12-16受領）から抽出した輪郭。横向き図（タブ左）を縦向きに回転し、
+        // 旧本体の表示領域（高さ1170px）に一様スケールで配置。比率は実物のまま。
+        body: [
+            [27, 8], [527, 67], [621, 1178], [616, 1178], [603, 1177], [582, 1176],
+            [555, 1174], [522, 1172], [483, 1170], [441, 1168], [395, 1165], [347, 1162],
+            [297, 1160], [247, 1157], [197, 1154], [149, 1151], [102, 1148], [59, 1145],
+            [19, 1142], [21, 1140], [21, 9]
+        ],
+        stitch: [
+            [46, 52], [508, 111], [597, 1136], [592, 1136], [580, 1135], [560, 1133],
+            [535, 1130], [504, 1127], [468, 1124], [429, 1122], [387, 1118], [343, 1114],
+            [297, 1112], [251, 1109], [206, 1107], [162, 1105], [118, 1103], [79, 1101],
+            [41, 1100], [43, 1098], [41, 53]
+        ],
+        radii: [20, 18, 24, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 2, 2],
+        hw: { tabX: 216.0, tabY: -87.4, tabW: 165.4, tabH: 335.4, rivetX: 295.0, rivetY: 174.8, rivetR: 53.9, ringCX: 295.0, ringCY: -97.5, ringR: 33.1, ringLW: 15.2, nasuX: 265.7, nasuY: -246.4, nasuW: 58.5, nasuH: 132.5 }
     },
     trapezoid: {
         label: "台形タグ",
@@ -1368,6 +1380,25 @@ function computeViewFit(ptsList, dims) {
     const s = Math.min((dims.w - 2 * m) / (x1 - x0), (dims.h - 2 * m) / (y1 - y0));
     if (!(s > 1)) return { s: 1, tx: 0, ty: 0 };
     return { s: s, tx: (dims.w - s * (x1 - x0)) / 2 - s * x0, ty: (dims.h - s * (y1 - y0)) / 2 - s * y0 };
+}
+// ===== 表示専用のピンチズーム（モック／裏面テキスト共通） =====
+// ズームはキャンバス画素空間で view-fit の外側に重ねる。mockView/backView には常に
+// 合成済みの変換（fit→zoom）を入れるので、ポインタ座標変換は従来通り view だけ見ればよい。
+// 書き出し時は viewFitEnabled=false で合成ごと無効化され、元のスケールで描かれる（ズーム不干渉）。
+let mockZoom = { s: 1, tx: 0, ty: 0 };
+let backZoom = { s: 1, tx: 0, ty: 0 };
+let mockFit = { s: 1, tx: 0, ty: 0 };
+let backFit = { s: 1, tx: 0, ty: 0 };
+function composeView(fit, zoom) {
+    if (!viewFitEnabled) return { s: 1, tx: 0, ty: 0 };
+    return { s: fit.s * zoom.s, tx: zoom.s * fit.tx + zoom.tx, ty: zoom.s * fit.ty + zoom.ty };
+}
+function resetZoom(z) { z.s = 1; z.tx = 0; z.ty = 0; }
+function clampZoomPan(z, dims) {
+    if (z.s <= 1) { z.tx = 0; z.ty = 0; return; }
+    const mx = dims.w * z.s * 0.6, my = dims.h * z.s * 0.6;
+    z.tx = Math.max(-mx, Math.min(mx, z.tx));
+    z.ty = Math.max(-my, Math.min(my, z.ty));
 }
 // 縦向きでのステッチ枠の外接矩形（テキストの初期位置・移動範囲の計算用）
 function mockPortraitInner() {
@@ -1520,6 +1551,37 @@ function drawNametagHardware(ctx, back, land) {
     ctx.fill();
     ctx.restore();
 }
+// キーホルダーの革タブとホック（カシメ）を、縦向き・表側の座標で描く。
+// 位置・大きさは TAG_SHAPES.keyholder.hw（実物SVGの実寸換算）を使い、
+// 横向き・裏面は本体の点列変換（mockPts/facePts）と同じ変換行列で合わせる
+// （台形・扇形の drawNametagHardware の非扇形分岐と同じ行列）。
+// キーホルダーではリング・ナスカンは描かない（従来通りタブとホックのみ）。
+function drawKeyholderHardware(ctx, back, land) {
+    const hw = TAG_SHAPES.keyholder.hw;
+    if (!hw) return;
+    ctx.save();
+    if (!back && land) ctx.transform(0, -1, 1, 0, 0, MOCK_W);
+    else if (back && !land) ctx.transform(-1, 0, 0, 1, MOCK_W, 0);
+    else if (back && land) ctx.transform(0, -1, -1, 0, MOCK_H, MOCK_W);
+    // 革タブ（黄）— 実物SVGの実寸換算
+    ctx.fillStyle = "#f0c41c";
+    ctx.strokeStyle = "#d9a90f";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(hw.tabX, hw.tabY, hw.tabW, hw.tabH, 18);
+    ctx.fill();
+    ctx.stroke();
+    // ホック（カシメ）— 実物SVGの実寸位置・半径
+    const snapGrad = ctx.createRadialGradient(hw.rivetX - hw.rivetR * 0.38, hw.rivetY - hw.rivetR * 0.38, hw.rivetR * 0.19, hw.rivetX, hw.rivetY, hw.rivetR * 1.24);
+    snapGrad.addColorStop(0, "#e8e4da");
+    snapGrad.addColorStop(0.6, "#a9a294");
+    snapGrad.addColorStop(1, "#6f6a5e");
+    ctx.fillStyle = snapGrad;
+    ctx.beginPath();
+    ctx.arc(hw.rivetX, hw.rivetY, hw.rivetR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+}
 function mockInnerRect() {
     const pts = frontPts(MOCK_STITCH);
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
@@ -1595,12 +1657,16 @@ function drawKeyholderMock() {
     const pc = document.getElementById("mockCanvas");
     if (!pc || !mockImg) return;
     const dims = mockDims();
-    pc.width = dims.w; pc.height = dims.h;
+    // サイズが変わらない再描画では width/height を再代入しない（代入するとキャンバスが
+    // リセットされ、iOS Safari ではドラッグ中のポインタ追跡が pointercancel で切れてしまう）
+    if (pc.width !== dims.w) pc.width = dims.w;
+    if (pc.height !== dims.h) pc.height = dims.h;
     const ctx = pc.getContext("2d");
     const body = frontPts(MOCK_BODY);
     const stitch = frontPts(MOCK_STITCH);
-    // 表示フィット拡大（表示のみ）
-    mockView = computeViewFit(body.concat(hwDispPts(swapActive(), mockLandscape)), dims);
+    // 表示フィット拡大＋ピンチズーム（表示のみ）
+    mockFit = computeViewFit(body.concat(hwDispPts(swapActive(), mockLandscape)), dims);
+    mockView = composeView(mockFit, mockZoom);
     ctx.save();
     ctx.translate(mockView.tx, mockView.ty);
     ctx.scale(mockView.s, mockView.s);
@@ -1641,27 +1707,9 @@ function drawKeyholderMock() {
     mockTracePath(ctx, stitch, MOCK_STITCH_RADII);
     ctx.stroke();
     ctx.restore();
-    // 金具タブ（黄）とホック（ネームタグ形ではタブ＋リング＋ナスカン）
+    // 金具タブ（黄）とホック（ネームタグ形ではタブ＋リング＋ナスカン、キーホルダーは実寸hwのタブ＋ホック）
     if (tagShape !== "keyholder") { drawNametagHardware(ctx, swapActive(), mockLandscape); ctx.restore(); return; }
-    ctx.save();
-    ctx.fillStyle = "#f0c41c";
-    ctx.strokeStyle = "#d9a90f";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    if (!mockLandscape) ctx.roundRect(MOCK_W / 2 - 72, -6, 144, 196, 18);
-    else ctx.roundRect(-6, MOCK_W / 2 - 72, 196, 144, 18);
-    ctx.fill();
-    ctx.stroke();
-    const sc = mockLandscape ? [146, MOCK_W / 2] : [MOCK_W / 2, 146];
-    const snapGrad = ctx.createRadialGradient(sc[0] - 8, sc[1] - 8, 4, sc[0], sc[1], 32);
-    snapGrad.addColorStop(0, "#e8e4da");
-    snapGrad.addColorStop(0.6, "#a9a294");
-    snapGrad.addColorStop(1, "#6f6a5e");
-    ctx.fillStyle = snapGrad;
-    ctx.beginPath();
-    ctx.arc(sc[0], sc[1], 29, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    drawKeyholderHardware(ctx, swapActive(), mockLandscape);
     ctx.restore();
 }
 
@@ -1698,6 +1746,7 @@ function openKeyholderMock(srcDataUrl, label) {
     closeKeyholderMock();
     mockLabel = label || "";
     mockScale = 1; mockDX = 0; mockDY = 30; mockAngle = 0;
+    resetZoom(mockZoom);
     mockLandscape = false;
     const img = new Image();
     img.onload = () => {
@@ -1761,6 +1810,7 @@ function openKeyholderMock(srcDataUrl, label) {
         const setOrient = (land) => {
             mockLandscape = land;
             mockScale = 1; mockDX = 0; mockDY = land ? 0 : 30; mockAngle = 0;
+            resetZoom(mockZoom);
             document.getElementById("mockSizeSlider").value = 100;
             document.getElementById("mockRotSlider").value = 0;
             document.getElementById("mockSizeVal").textContent = "100%";
@@ -1810,7 +1860,7 @@ function openKeyholderMock(srcDataUrl, label) {
         Object.keys(mockShapeBtns).forEach(k => mockShapeBtns[k].addEventListener("click", () => setMockShape(k)));
         document.getElementById("mockDirHBtn").addEventListener("click", () => { mockTextVertical = false; paintMockShapeUI(); drawKeyholderMock(); });
         document.getElementById("mockDirVBtn").addEventListener("click", () => { mockTextVertical = true; paintMockShapeUI(); drawKeyholderMock(); });
-        document.getElementById("mockSwapChk").addEventListener("change", (e) => { tagSwap = e.target.checked; drawKeyholderMock(); });
+        document.getElementById("mockSwapChk").addEventListener("change", (e) => { tagSwap = e.target.checked; resetZoom(mockZoom); drawKeyholderMock(); });
         if (tagShape !== "keyholder") {
             const inner0 = mockPortraitInner();
             if (mockTextCX < inner0.x || mockTextCX > inner0.x + inner0.w || mockTextCY < inner0.y || mockTextCY > inner0.y + inner0.h) {
@@ -1897,6 +1947,7 @@ function openKeyholderMock(srcDataUrl, label) {
         let dragging = false, lastX = 0, lastY = 0, dragTarget = "art";
         const mockPtrs = new Map();
         let pinch = null;
+        let downAt = 0, movedPx = 0, lastTapAt = 0; // ダブルタップ（余白）でのズームリセット判定用
         const canvasPosOf = (cx, cy) => {
             const rect = pc.getBoundingClientRect();
             return { x: (cx - rect.left) * (pc.width / rect.width), y: (cy - rect.top) * (pc.height / rect.height) };
@@ -1912,27 +1963,37 @@ function openKeyholderMock(srcDataUrl, label) {
             const p = canvasGeomOf(cx, cy);
             return p.x >= bb.x0 && p.x <= bb.x1 && p.y >= bb.y0 && p.y <= bb.y1;
         };
+        // 本体の外接矩形（＋余白）にジオメトリ座標が入っているか（イラストを掴んだかの判定）
+        const inBodyArea = (p, pad) => {
+            const b = frontPts(MOCK_BODY);
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+            b.forEach(([x, y]) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; });
+            return p.x >= x0 - pad && p.x <= x1 + pad && p.y >= y0 - pad && p.y <= y1 + pad;
+        };
         pc.addEventListener("pointerdown", (e) => {
-            pc.setPointerCapture(e.pointerId);
+            e.preventDefault();
+            try { pc.setPointerCapture(e.pointerId); } catch (err) {}
             mockPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
             if (mockPtrs.size === 2) {
                 const pts = Array.from(mockPtrs.values());
                 const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
-                const bb = mockTextBBox(pc.getContext("2d"), mockLandscape);
-                let onText = false;
-                if (bb) {
-                    const p = canvasGeomOf(mx, my);
-                    onText = p.x >= bb.x0 - 40 && p.x <= bb.x1 + 40 && p.y >= bb.y0 - 40 && p.y <= bb.y1 + 40;
-                }
                 const d0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-                pinch = onText
-                    ? { target: "text", d: d0, size: mockTextSize }
-                    : { target: "art", d: d0, scale: mockScale };
+                const gp = canvasGeomOf(mx, my);
+                const bb = mockTextBBox(pc.getContext("2d"), mockLandscape);
+                // ピンチの対象は中点で決める：文字の上→文字、タグの上→イラスト、それ以外（余白）→画面ズーム
+                let target = "zoom";
+                if (bb && gp.x >= bb.x0 - 80 && gp.x <= bb.x1 + 80 && gp.y >= bb.y0 - 80 && gp.y <= bb.y1 + 80) target = "text";
+                else if (inBodyArea(gp, 30)) target = "art";
+                pinch = { target: target, d: d0, size: mockTextSize, scale: mockScale, zoom: { s: mockZoom.s, tx: mockZoom.tx, ty: mockZoom.ty }, geom: gp };
                 dragging = false;
                 return;
             }
+            downAt = Date.now(); movedPx = 0;
             dragging = true;
-            dragTarget = hitTextAt(e.clientX, e.clientY) ? "text" : "art";
+            // 掴んだ対象だけを動かす：文字→文字、タグ→イラスト、余白→画面パン（ズーム中のみ）
+            if (hitTextAt(e.clientX, e.clientY)) dragTarget = "text";
+            else if (inBodyArea(canvasGeomOf(e.clientX, e.clientY), 30)) dragTarget = "art";
+            else dragTarget = "pan";
             lastX = e.clientX; lastY = e.clientY;
         });
         let mockDrawQueued = false;
@@ -1941,7 +2002,10 @@ function openKeyholderMock(srcDataUrl, label) {
             mockDrawQueued = true;
             requestAnimationFrame(() => { mockDrawQueued = false; drawKeyholderMock(); });
         };
+        // iOS Safari のジェスチャ（スクロール・ピンチズーム）横取りを防ぐ
+        pc.addEventListener("touchstart", (e) => { e.preventDefault(); }, { passive: false });
         pc.addEventListener("touchmove", (e) => { e.preventDefault(); }, { passive: false });
+        pc.addEventListener("gesturestart", (e) => { e.preventDefault(); });
         pc.addEventListener("pointermove", (e) => {
             if (mockPtrs.has(e.pointerId)) mockPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
             if (pinch && mockPtrs.size === 2) {
@@ -1950,29 +2014,58 @@ function openKeyholderMock(srcDataUrl, label) {
                 if (pinch.d > 0) {
                     if (pinch.target === "text") {
                         mockTextSize = Math.max(20, Math.min(170, Math.round(pinch.size * d / pinch.d)));
-                    } else {
+                    } else if (pinch.target === "art") {
                         mockScale = Math.max(0.3, Math.min(2.5, pinch.scale * d / pinch.d));
                         const sl = document.getElementById("mockSizeSlider");
                         if (sl) sl.value = Math.round(mockScale * 100);
                         const sv = document.getElementById("mockSizeVal");
                         if (sv) sv.textContent = Math.round(mockScale * 100) + "%";
+                    } else {
+                        // 画面ズーム：ピンチ開始時に中点の下にあったジオメトリ点が、現在の中点の下に来続けるよう合わせる
+                        const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+                        const mid = canvasPosOf(mx, my);
+                        const ns = Math.max(1, Math.min(4, pinch.zoom.s * d / pinch.d));
+                        const ts = mockFit.s * ns;
+                        mockZoom.s = ns;
+                        mockZoom.tx = (mid.x - ts * pinch.geom.x) - ns * mockFit.tx;
+                        mockZoom.ty = (mid.y - ts * pinch.geom.y) - ns * mockFit.ty;
+                        if (ns <= 1) { mockZoom.tx = 0; mockZoom.ty = 0; }
+                        clampZoomPan(mockZoom, mockDims());
                     }
                     queueMockDraw();
                 }
                 return;
             }
             if (!dragging) return;
+            movedPx += Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY);
             const rect = pc.getBoundingClientRect();
             const fx = pc.width / rect.width, fy = pc.height / rect.height;
+            if (dragTarget === "pan") {
+                // 余白ドラッグ＝画面パン（ズーム変換はキャンバス画素空間なので、そのまま画素単位でずらす）
+                if (mockZoom.s > 1) {
+                    mockZoom.tx += (e.clientX - lastX) * fx;
+                    mockZoom.ty += (e.clientY - lastY) * fy;
+                    clampZoomPan(mockZoom, mockDims());
+                    queueMockDraw();
+                }
+                lastX = e.clientX; lastY = e.clientY;
+                return;
+            }
             const dx = (e.clientX - lastX) * fx / mockView.s, dy = (e.clientY - lastY) * fy / mockView.s;
             lastX = e.clientX; lastY = e.clientY;
             if (dragTarget === "text") {
                 // 表示の移動量を縦向き基準の座標へ戻す（mockAnchorXYの逆変換）
                 const [pdx, pdy] = mockDragDelta(dx, dy, mockLandscape);
                 if (tagShape === "keyholder") {
-                    const halfB = mockTextBlockHalf();
-                    mockTextCX = Math.max(100, Math.min(542, mockTextCX + pdx));
-                    mockTextCY = Math.max(196 + halfB, Math.min(1122 - halfB, mockTextCY + pdy));
+                    // 移動範囲は実物輪郭のステッチ枠＋タブ下端（hw）から決める（旧固定値 100..542／196..1122 は廃止）
+                    const inner = mockPortraitInner();
+                    const bb = mockTextBBox(pc.getContext("2d"), false);
+                    let hw2 = 60; const hh = mockTextBlockHalf();
+                    if (bb) hw2 = (bb.x1 - bb.x0) / 2;
+                    const kh = TAG_SHAPES.keyholder.hw;
+                    const topLim = Math.max(inner.y, kh ? kh.tabY + kh.tabH : inner.y) + hh;
+                    mockTextCX = Math.max(inner.x + hw2, Math.min(inner.x + inner.w - hw2, mockTextCX + pdx));
+                    mockTextCY = Math.max(topLim, Math.min(inner.y + inner.h - hh, mockTextCY + pdy));
                 } else {
                     // ネームタグ形：ステッチ枠の中だけを移動範囲にする
                     const inner = mockPortraitInner();
@@ -1988,7 +2081,18 @@ function openKeyholderMock(srcDataUrl, label) {
             }
             queueMockDraw();
         });
-        const endMockPtr = (e) => { mockPtrs.delete(e.pointerId); if (mockPtrs.size < 2) pinch = null; dragging = false; };
+        const endMockPtr = (e) => {
+            // 余白のダブルタップでズームを等倍にリセット（対象を掴んだタップは数えない）
+            const wasTap = dragging && dragTarget === "pan" && (Date.now() - downAt) < 300 && movedPx < 12;
+            mockPtrs.delete(e.pointerId);
+            if (mockPtrs.size < 2) pinch = null;
+            dragging = false;
+            if (wasTap) {
+                const now = Date.now();
+                if (now - lastTapAt < 350) { resetZoom(mockZoom); lastTapAt = 0; queueMockDraw(); }
+                else lastTapAt = now;
+            }
+        };
         pc.addEventListener("pointerup", endMockPtr);
         pc.addEventListener("pointercancel", endMockPtr);
     };
@@ -2123,12 +2227,15 @@ function drawBackText(showGuide) {
     const pc = document.getElementById("backCanvas");
     if (!pc) return;
     const dims = backDims();
-    pc.width = dims.w; pc.height = dims.h;
+    // モック画面と同様、サイズ不変の再描画ではキャンバスをリセットしない（ドラッグ保護）
+    if (pc.width !== dims.w) pc.width = dims.w;
+    if (pc.height !== dims.h) pc.height = dims.h;
     const ctx = pc.getContext("2d");
     const body = backFacePts(MOCK_BODY);
     const stitch = backFacePts(MOCK_STITCH);
-    // 表示フィット拡大（表示のみ）
-    backView = computeViewFit(body.concat(hwDispPts(!swapActive(), backLandscape)), dims);
+    // 表示フィット拡大＋ピンチズーム（表示のみ）
+    backFit = computeViewFit(body.concat(hwDispPts(!swapActive(), backLandscape)), dims);
+    backView = composeView(backFit, backZoom);
     ctx.save();
     ctx.translate(backView.tx, backView.ty);
     ctx.scale(backView.s, backView.s);
@@ -2204,27 +2311,9 @@ function drawBackText(showGuide) {
     mockTracePath(ctx, stitch, MOCK_STITCH_RADII);
     ctx.stroke();
     ctx.restore();
-    // タブとカシメ（裏面＝左右反転した位置。ネームタグ形ではタブ＋リング＋ナスカン）
+    // タブとカシメ（裏面＝左右反転した位置。ネームタグ形ではタブ＋リング＋ナスカン、キーホルダーは実寸hwのタブ＋ホック）
     if (tagShape !== "keyholder") { drawNametagHardware(ctx, !swapActive(), backLandscape); ctx.restore(); return; }
-    ctx.save();
-    ctx.fillStyle = "#f0c41c";
-    ctx.strokeStyle = "#d9a90f";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    if (!backLandscape) ctx.roundRect(MOCK_W / 2 - 72, -6, 144, 196, 18);
-    else ctx.roundRect(dims.w - 190, MOCK_W / 2 - 72, 196, 144, 18);
-    ctx.fill();
-    ctx.stroke();
-    const sc = backLandscape ? [dims.w - 146, MOCK_W / 2] : [MOCK_W / 2, 146];
-    const snapGrad = ctx.createRadialGradient(sc[0] - 8, sc[1] - 8, 4, sc[0], sc[1], 32);
-    snapGrad.addColorStop(0, "#e8e4da");
-    snapGrad.addColorStop(0.6, "#a9a294");
-    snapGrad.addColorStop(1, "#6f6a5e");
-    ctx.fillStyle = snapGrad;
-    ctx.beginPath();
-    ctx.arc(sc[0], sc[1], 29, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    drawKeyholderHardware(ctx, !swapActive(), backLandscape);
     ctx.restore();
 }
 
@@ -2240,6 +2329,7 @@ function closeBackText() {
 
 function openBackText() {
     closeBackText();
+    resetZoom(backZoom);
     const modal = document.createElement("div");
     modal.id = "backModal";
     modal.className = "fixed inset-0 z-[86] flex items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4";
@@ -2312,6 +2402,7 @@ function openBackText() {
     };
     const setOrient = (land) => {
         backLandscape = land;
+        resetZoom(backZoom);
         const t = document.getElementById("backTateBtn");
         const y = document.getElementById("backYokoBtn");
         t.className = "flex-1 py-2 rounded-xl font-bold text-sm " + (!land ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500");
@@ -2352,12 +2443,13 @@ function openBackText() {
         tagShape = k;
         applyTagShape();
         backTextVertical = (k === "fan"); // 扇形は縦書きが初期状態
+        resetZoom(backZoom);
         paintBackShapeUI();
         redraw();
     }));
     document.getElementById("backDirHBtn").addEventListener("click", () => { backTextVertical = false; paintBackShapeUI(); redraw(); });
     document.getElementById("backDirVBtn").addEventListener("click", () => { backTextVertical = true; paintBackShapeUI(); redraw(); });
-    document.getElementById("backSwapChk").addEventListener("change", (e) => { tagSwap = e.target.checked; paintBackShapeUI(); redraw(); });
+    document.getElementById("backSwapChk").addEventListener("change", (e) => { tagSwap = e.target.checked; resetZoom(backZoom); paintBackShapeUI(); redraw(); });
     paintBackShapeUI();
     document.getElementById("backCloseBtn").addEventListener("click", closeBackText);
     modal.addEventListener("click", (e) => { if (e.target === modal) closeBackText(); });
@@ -2441,18 +2533,19 @@ function openBackText() {
     let dragging = false, lastX = 0, lastY = 0;
     const backPtrs = new Map();
     let backPinch = null;
-    pc.addEventListener("pointerdown", (e) => {
-        backPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (backPtrs.size === 2) {
-            const pts = Array.from(backPtrs.values());
-            backPinch = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), size: backLines[backActiveLine].size };
-            dragging = false;
-            return;
-        }
-        // プレビューの文字をタッチしたら、その行を選択する
-        const rect0 = pc.getBoundingClientRect();
-        const px0 = ((e.clientX - rect0.left) * (pc.width / rect0.width) - backView.tx) / backView.s;
-        const py0 = ((e.clientY - rect0.top) * (pc.height / rect0.height) - backView.ty) / backView.s;
+    let backDragMode = "pan", backDownAt = 0, backMovedPx = 0, backLastTapAt = 0;
+    // クライアント座標→キャンバス画素→ジオメトリ座標（合成済み backView の逆変換）
+    const backPosOf = (cx, cy) => {
+        const r = pc.getBoundingClientRect();
+        return { x: (cx - r.left) * (pc.width / r.width), y: (cy - r.top) * (pc.height / r.height) };
+    };
+    const backGeomOf = (cx, cy) => {
+        const p = backPosOf(cx, cy);
+        return { x: (p.x - backView.tx) / backView.s, y: (p.y - backView.ty) / backView.s };
+    };
+    // 指定位置にあるテキスト行を返す（無ければ null）。選択・ドラッグ・ピンチの対象判定に使う
+    const hitLineAt = (cx, cy) => {
+        const p = backGeomOf(cx, cy);
         const inner0 = backInnerRect();
         const ctx0 = pc.getContext("2d");
         const items0 = backLayout(ctx0, inner0.w, inner0.h);
@@ -2462,11 +2555,41 @@ function openBackText() {
             const tw = ctx0.measureText(it.text).width;
             const cxp = inner0.x + inner0.w / 2 + (it.vertical ? it.cx : 0) + it.dx;
             const cyp = inner0.y + it.cy + it.dy;
-            const hitX = it.vertical ? (Math.abs(px0 - cxp) <= it.w / 2 + 26) : (Math.abs(px0 - cxp) <= tw / 2 + 26);
-            const hitY = it.vertical ? (Math.abs(py0 - cyp) <= it.h / 2 + 18) : (Math.abs(py0 - cyp) <= it.px * 0.78 + 18);
-            if (hitX && hitY) { setActive(it.idx); break; }
+            const hitX = it.vertical ? (Math.abs(p.x - cxp) <= it.w / 2 + 26) : (Math.abs(p.x - cxp) <= tw / 2 + 26);
+            const hitY = it.vertical ? (Math.abs(p.y - cyp) <= it.h / 2 + 18) : (Math.abs(p.y - cyp) <= it.px * 0.78 + 18);
+            if (hitX && hitY) return it;
         }
-        dragging = true; lastX = e.clientX; lastY = e.clientY; pc.setPointerCapture(e.pointerId);
+        return null;
+    };
+    // iOS Safari のジェスチャ横取り防止（モック画面と同じ）
+    pc.addEventListener("touchstart", (e) => { e.preventDefault(); }, { passive: false });
+    pc.addEventListener("touchmove", (e) => { e.preventDefault(); }, { passive: false });
+    pc.addEventListener("gesturestart", (e) => { e.preventDefault(); });
+    pc.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        backPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (backPtrs.size === 2) {
+            const pts = Array.from(backPtrs.values());
+            const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+            const d0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            // ピンチの対象は中点で決める：行の上→その行の大きさ、それ以外→画面ズーム
+            const hit = hitLineAt(mx, my);
+            if (hit) {
+                setActive(hit.idx);
+                backPinch = { target: "line", d: d0, size: backLines[hit.idx].size };
+            } else {
+                backPinch = { target: "zoom", d: d0, zoom: { s: backZoom.s, tx: backZoom.tx, ty: backZoom.ty }, geom: backGeomOf(mx, my) };
+            }
+            dragging = false;
+            return;
+        }
+        // プレビューの文字をタッチしたら、その行を選択して掴む。余白は画面パン用
+        const hit = hitLineAt(e.clientX, e.clientY);
+        if (hit) setActive(hit.idx);
+        backDragMode = hit ? "line" : "pan";
+        backDownAt = Date.now(); backMovedPx = 0;
+        dragging = true; lastX = e.clientX; lastY = e.clientY;
+        try { pc.setPointerCapture(e.pointerId); } catch (err) {}
     });
     pc.addEventListener("pointermove", (e) => {
         if (backPtrs.has(e.pointerId)) backPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2474,19 +2597,54 @@ function openBackText() {
             const pts = Array.from(backPtrs.values());
             const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
             if (backPinch.d > 0) {
-                backLines[backActiveLine].size = Math.max(40, Math.min(200, Math.round(backPinch.size * d / backPinch.d)));
+                if (backPinch.target === "line") {
+                    backLines[backActiveLine].size = Math.max(40, Math.min(200, Math.round(backPinch.size * d / backPinch.d)));
+                } else {
+                    // 画面ズーム（モック画面と同じ計算：中点の下のジオメトリ点を固定して拡縮）
+                    const mx = (pts[0].x + pts[1].x) / 2, my = (pts[0].y + pts[1].y) / 2;
+                    const mid = backPosOf(mx, my);
+                    const ns = Math.max(1, Math.min(4, backPinch.zoom.s * d / backPinch.d));
+                    const ts = backFit.s * ns;
+                    backZoom.s = ns;
+                    backZoom.tx = (mid.x - ts * backPinch.geom.x) - ns * backFit.tx;
+                    backZoom.ty = (mid.y - ts * backPinch.geom.y) - ns * backFit.ty;
+                    if (ns <= 1) { backZoom.tx = 0; backZoom.ty = 0; }
+                    clampZoomPan(backZoom, backDims());
+                }
                 redraw();
             }
             return;
         }
         if (!dragging) return;
+        backMovedPx += Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY);
         const rect = pc.getBoundingClientRect();
+        if (backDragMode === "pan") {
+            if (backZoom.s > 1) {
+                backZoom.tx += (e.clientX - lastX) * (pc.width / rect.width);
+                backZoom.ty += (e.clientY - lastY) * (pc.height / rect.height);
+                clampZoomPan(backZoom, backDims());
+                redraw();
+            }
+            lastX = e.clientX; lastY = e.clientY;
+            return;
+        }
         backLines[backActiveLine].dx += (e.clientX - lastX) * (pc.width / rect.width) / backView.s;
         backLines[backActiveLine].dy += (e.clientY - lastY) * (pc.height / rect.height) / backView.s;
         lastX = e.clientX; lastY = e.clientY;
         redraw();
     });
-    const endBackPtr = (e) => { backPtrs.delete(e.pointerId); if (backPtrs.size < 2) backPinch = null; dragging = false; };
+    const endBackPtr = (e) => {
+        // 余白のダブルタップでズームを等倍にリセット
+        const wasTap = dragging && backDragMode === "pan" && (Date.now() - backDownAt) < 300 && backMovedPx < 12;
+        backPtrs.delete(e.pointerId);
+        if (backPtrs.size < 2) backPinch = null;
+        dragging = false;
+        if (wasTap) {
+            const now = Date.now();
+            if (now - backLastTapAt < 350) { resetZoom(backZoom); backLastTapAt = 0; redraw(); }
+            else backLastTapAt = now;
+        }
+    };
     pc.addEventListener("pointerup", endBackPtr);
     pc.addEventListener("pointercancel", endBackPtr);
 
