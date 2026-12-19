@@ -1233,6 +1233,8 @@ let mockText = "", mockTextFont = "", mockTextSize = 56, mockTextBold = false;
 let mockTextVertical = false; // 扇形タグ用：名前の縦書き（扇形を選んだときだけ有効）
 let mockTextCX = 321, mockTextCY = 252;
 let mockText2 = "";
+let mockTextB1 = "", mockTextB2 = ""; // トレイ用：2つ目の文字ブロック（2行）
+let mockTextBCX = 321, mockTextBCY = 880, mockTextBSize = 56;
 const MOCK_W = 640, MOCK_H = 1200;
 // ===== タグの形の定義（ネームタグ専用フォークで追加） =====
 // 形を変えたいときは、この表の数値だけを直せばよい。
@@ -1706,6 +1708,42 @@ function drawMockTextOn(ctx, stitchPts, color, land, multiply) {
     if (multiply) ctx.globalCompositeOperation = "source-over";
 }
 
+// トレイ用：2つ目の文字ブロック（2行まで）。フォント・太字は1つ目と共通
+function mockTextLinesB() {
+    const ls = [mockTextB1, mockTextB2].filter(t => t.trim() !== "");
+    const sp = mockTextBSize * 1.3;
+    if (ls.length === 2) return [{ t: ls[0], dy: -sp / 2 }, { t: ls[1], dy: sp / 2 }];
+    if (ls.length === 1) return [{ t: ls[0], dy: 0 }];
+    return [];
+}
+
+function drawMockTextBOn(ctx, stitchPts, color, land, multiply) {
+    const lines = mockTextLinesB();
+    if (lines.length === 0) return;
+    const [ax, ay] = mockAnchorXY(mockTextBCX, mockTextBCY, land);
+    ctx.save();
+    mockTracePath(ctx, stitchPts, MOCK_STITCH_RADII);
+    ctx.clip();
+    if (multiply) ctx.globalCompositeOperation = "multiply";
+    ctx.fillStyle = color;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.translate(ax, ay);
+    const fam = mockTextFamily();
+    ctx.font = (fam === "sans-serif") ? (mockTextBSize + "px sans-serif") : (mockTextBSize + 'px "' + fam + '", sans-serif');
+    if (mockTextBold) {
+        ctx.lineWidth = mockTextBSize * 0.05;
+        ctx.strokeStyle = color;
+        ctx.lineJoin = "round";
+    }
+    lines.forEach(L => {
+        if (mockTextBold) ctx.strokeText(L.t, 0, L.dy);
+        ctx.fillText(L.t, 0, L.dy);
+    });
+    ctx.restore();
+    if (multiply) ctx.globalCompositeOperation = "source-over";
+}
+
 function drawKeyholderMock() {
     const pc = document.getElementById("mockCanvas");
     if (!pc || !mockImg) return;
@@ -1767,6 +1805,7 @@ function drawKeyholderMock() {
     ctx.globalCompositeOperation = "source-over";
     // 上部1行テキスト（タブの下の隙間）
     drawMockTextOn(ctx, stitch, "#4a2f1d", mockLandscape, true);
+    if (isTray()) drawMockTextBOn(ctx, stitch, "#4a2f1d", mockLandscape, true);
     // ステッチ
     ctx.save();
     if (isTray()) {
@@ -1811,6 +1850,23 @@ function mockTextBBox(ctx, land) {
         h = Math.max(1, maxLen) * mockTextSize * 1.12;
     }
     const [ccx, ccy] = mockAnchorXY(mockTextCX, mockTextCY, land);
+    const pad = 18;
+    return { x0: ccx - w / 2 - pad, x1: ccx + w / 2 + pad, y0: ccy - h / 2 - pad, y1: ccy + h / 2 + pad };
+}
+
+// 2つ目の文字ブロックの当たり判定用bbox
+function mockTextBBoxB(ctx, land) {
+    const lines = mockTextLinesB();
+    if (lines.length === 0) return null;
+    const fam = mockTextFamily();
+    ctx.save();
+    ctx.font = (fam === "sans-serif") ? (mockTextBSize + "px sans-serif") : (mockTextBSize + 'px "' + fam + '", sans-serif');
+    let w = 0;
+    lines.forEach(L => { w = Math.max(w, ctx.measureText(L.t).width); });
+    ctx.restore();
+    w += (mockTextBold ? mockTextBSize * 0.1 : 0);
+    const h = mockTextBSize + (lines.length - 1) * mockTextBSize * 1.3;
+    const [ccx, ccy] = mockAnchorXY(mockTextBCX, mockTextBCY, land);
     const pad = 18;
     return { x0: ccx - w / 2 - pad, x1: ccx + w / 2 + pad, y0: ccy - h / 2 - pad, y1: ccy + h / 2 + pad };
 }
@@ -1879,6 +1935,11 @@ function openKeyholderMock(srcDataUrl, label) {
                     '<button id="mockDirHBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">横書き</button>' +
                     '<button id="mockDirVBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-blue-600 text-white">縦書き</button>' +
                 '</div>' +
+                '<div id="mockTextBRow" class="space-y-2 hidden">' +
+                    '<label class="text-xs font-bold text-slate-400">もう1つの文字（2行まで・トレイ用）</label>' +
+                    '<input id="mockTextInputB1" type="text" placeholder="1行目" class="w-full border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-700">' +
+                    '<input id="mockTextInputB2" type="text" placeholder="2行目" class="w-full border-2 border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-700">' +
+                '</div>' +
                 '<p class="text-[11px] text-slate-400">文字はプレビュー上で直接ドラッグして移動、2本指でつまんで大きさを変えられます。</p>' +
             '</div>' +
             '<div class="flex gap-2">' +
@@ -1916,6 +1977,8 @@ function openKeyholderMock(srcDataUrl, label) {
             });
             const dirRow = document.getElementById("mockDirRow");
             if (dirRow) dirRow.classList.toggle("hidden", tagShape !== "fan");
+            const bRow = document.getElementById("mockTextBRow");
+            if (bRow) bRow.classList.toggle("hidden", tagShape !== "tray");
             const dh = document.getElementById("mockDirHBtn"), dv = document.getElementById("mockDirVBtn");
             if (dh && dv) {
                 dh.className = "flex-1 py-2 rounded-xl font-bold text-xs " + (!mockTextVertical ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500");
@@ -1939,6 +2002,11 @@ function openKeyholderMock(srcDataUrl, label) {
             const inner = mockPortraitInner();
             mockTextCX = inner.x + inner.w / 2;
             mockTextCY = inner.y + inner.h / 2;
+            if (s === "tray") { // トレイは広いので、1つ目を上寄り、2つ目を下寄りに置く
+                mockTextCY = inner.y + inner.h * 0.30;
+                mockTextBCX = inner.x + inner.w / 2;
+                mockTextBCY = inner.y + inner.h * 0.72;
+            }
             setOrient(mockLandscape);
             paintMockShapeUI();
         };
@@ -1964,6 +2032,12 @@ function openKeyholderMock(srcDataUrl, label) {
         const mtInput2 = document.getElementById("mockTextInput2");
         mtInput2.value = mockText2;
         mtInput2.addEventListener("input", (e) => { mockText2 = e.target.value; drawKeyholderMock(); });
+        const mtInputB1 = document.getElementById("mockTextInputB1");
+        mtInputB1.value = mockTextB1;
+        mtInputB1.addEventListener("input", (e) => { mockTextB1 = e.target.value; drawKeyholderMock(); });
+        const mtInputB2 = document.getElementById("mockTextInputB2");
+        mtInputB2.value = mockTextB2;
+        mtInputB2.addEventListener("input", (e) => { mockTextB2 = e.target.value; drawKeyholderMock(); });
         const mtFont = document.getElementById("mockTextFontSel");
         if (mockTextFont) mtFont.value = mockTextFont;
         mtFont.addEventListener("change", (e) => { mockTextFont = e.target.value; drawKeyholderMock(); });
@@ -1991,7 +2065,7 @@ function openKeyholderMock(srcDataUrl, label) {
         });
         document.getElementById("mockSaveArtBtn").addEventListener("click", (e) => {
             if (!mockImg) return;
-            const hasText = mockText.trim() !== "" || mockText2.trim() !== "";
+            const hasText = mockText.trim() !== "" || mockText2.trim() !== "" || mockTextB1.trim() !== "" || mockTextB2.trim() !== "";
             // 文字の有無にかかわらず、モックと同じ配置でステッチ枠内をそのまま彫刻用画像にする
             const inner = mockInnerRect();
             const stitch = frontPts(MOCK_STITCH);
@@ -2014,6 +2088,7 @@ function openKeyholderMock(srcDataUrl, label) {
             cx2.drawImage(mockImg, -dw / 2, -dh / 2, dw, dh);
             cx2.restore();
             if (hasText) drawMockTextOn(cx2, stitch, "#000000", mockLandscape, false);
+            if (hasText && isTray()) drawMockTextBOn(cx2, stitch, "#000000", mockLandscape, false);
             triggerDownload(e, c.toDataURL("image/png"), hasText ? "lineart_with_text.png" : "lineart_rotated.png");
         });
         const pc = document.getElementById("mockCanvas");
@@ -2040,6 +2115,13 @@ function openKeyholderMock(srcDataUrl, label) {
             const p = canvasGeomOf(cx, cy);
             return p.x >= bb.x0 && p.x <= bb.x1 && p.y >= bb.y0 && p.y <= bb.y1;
         };
+        const hitTextBAt = (cx, cy) => {
+            if (!isTray()) return false;
+            const bb = mockTextBBoxB(pc.getContext("2d"), mockLandscape);
+            if (!bb) return false;
+            const p = canvasGeomOf(cx, cy);
+            return p.x >= bb.x0 && p.x <= bb.x1 && p.y >= bb.y0 && p.y <= bb.y1;
+        };
         // 本体の外接矩形（＋余白）にジオメトリ座標が入っているか（イラストを掴んだかの判定）
         const inBodyArea = (p, pad) => {
             const b = frontPts(MOCK_BODY);
@@ -2057,14 +2139,16 @@ function openKeyholderMock(srcDataUrl, label) {
                 const d0 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
                 const gp = canvasGeomOf(mx, my);
                 const bb = mockTextBBox(pc.getContext("2d"), mockLandscape);
+                const bbB = isTray() ? mockTextBBoxB(pc.getContext("2d"), mockLandscape) : null;
                 // ピンチの対象は中点で決める：文字の上→文字、タグの上→イラスト、それ以外（余白）→画面ズーム
                 // ただしズーム中は場所によらず画面ズームの調整にする
                 let target = "zoom";
                 if (mockZoom.s <= 1) {
                     if (bb && gp.x >= bb.x0 - 80 && gp.x <= bb.x1 + 80 && gp.y >= bb.y0 - 80 && gp.y <= bb.y1 + 80) target = "text";
+                    else if (bbB && gp.x >= bbB.x0 - 80 && gp.x <= bbB.x1 + 80 && gp.y >= bbB.y0 - 80 && gp.y <= bbB.y1 + 80) target = "textB";
                     else if (inBodyArea(gp, 30)) target = "art";
                 }
-                pinch = { target: target, d: d0, size: mockTextSize, scale: mockScale, zoom: { s: mockZoom.s, tx: mockZoom.tx, ty: mockZoom.ty }, geom: gp };
+                pinch = { target: target, d: d0, size: target === "textB" ? mockTextBSize : mockTextSize, scale: mockScale, zoom: { s: mockZoom.s, tx: mockZoom.tx, ty: mockZoom.ty }, geom: gp };
                 dragging = false;
                 return;
             }
@@ -2072,6 +2156,7 @@ function openKeyholderMock(srcDataUrl, label) {
             dragging = true;
             // 掴んだ対象だけを動かす：文字→文字、タグ→イラスト、余白→画面パン（ズーム中のみ）
             if (hitTextAt(e.clientX, e.clientY)) dragTarget = "text";
+            else if (hitTextBAt(e.clientX, e.clientY)) dragTarget = "textB";
             else if (inBodyArea(canvasGeomOf(e.clientX, e.clientY), 30)) dragTarget = "art";
             else dragTarget = "pan";
             lastX = e.clientX; lastY = e.clientY;
@@ -2094,6 +2179,8 @@ function openKeyholderMock(srcDataUrl, label) {
                 if (pinch.d > 0) {
                     if (pinch.target === "text") {
                         mockTextSize = Math.max(20, Math.min(170, Math.round(pinch.size * d / pinch.d)));
+                    } else if (pinch.target === "textB") {
+                        mockTextBSize = Math.max(20, Math.min(170, Math.round(pinch.size * d / pinch.d)));
                     } else if (pinch.target === "art") {
                         mockScale = Math.max(0.3, Math.min(2.5, pinch.scale * d / pinch.d));
                         const sl = document.getElementById("mockSizeSlider");
@@ -2142,6 +2229,12 @@ function openKeyholderMock(srcDataUrl, label) {
                 const MGN = 24;
                 mockTextCX = Math.max(bodyR.x + MGN, Math.min(bodyR.x + bodyR.w - MGN, mockTextCX + pdx));
                 mockTextCY = Math.max(bodyR.y + MGN, Math.min(bodyR.y + bodyR.h - MGN, mockTextCY + pdy));
+            } else if (dragTarget === "textB") {
+                const [pdx, pdy] = mockDragDelta(dx, dy, mockLandscape);
+                const bodyR = mockPortraitBody();
+                const MGN = 24;
+                mockTextBCX = Math.max(bodyR.x + MGN, Math.min(bodyR.x + bodyR.w - MGN, mockTextBCX + pdx));
+                mockTextBCY = Math.max(bodyR.y + MGN, Math.min(bodyR.y + bodyR.h - MGN, mockTextBCY + pdy));
             } else {
                 mockDX += dx;
                 mockDY += dy;
