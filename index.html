@@ -1331,6 +1331,18 @@ const TAG_SHAPES = {
         radii: [2],
         stitchRadii: [2],
         hw: { tabX: 210.7, tabY: 141.1, tabW: 92.4, tabH: 92.4, rivetX: 257.9, rivetY: 206.8, rivetR: 11.6, ringCX: 256.9, ringCY: 135.5, ringR: 18.5, ringLW: 8.5, nasuX: 240.6, nasuY: 52.3, nasuW: 32.7, nasuH: 74.0 }
+    },
+    tray: {
+        label: "トレイ",
+        // ステンレストレーの実物SVG（2026-12-19受領）から作成。トレイは横長の長方形なので、
+        // 縦向き空間では長辺を縦にして配置し、画面では横向き表示が既定になる。
+        // body=外形（角丸43）、stitch=底面の彫刻エリア（内側の矩形・角丸10）、
+        // lines=縁の斜面を表す4本の線。金具・ステッチは無いので hw は持たない。
+        body: [[94, 102], [94, 1098], [546, 1098], [546, 102]],
+        stitch: [[165, 183], [165, 1017], [475, 1017], [475, 183]],
+        radii: [43],
+        stitchRadii: [10],
+        lines: [[[113, 112], [170, 186]], [[531, 115], [470, 184]], [[536, 1084], [470, 1017]], [[170, 1015], [107, 1081]]]
     }
 };
 let tagShape = "keyholder";
@@ -1345,10 +1357,27 @@ function applyTagShape() {
     MOCK_RADII = s.radii;
     MOCK_STITCH_RADII = s.stitchRadii || s.radii;
 }
+function isTray() { return tagShape === "tray"; }
+// トレイの縁の斜面ラインを、座標変換関数 mapFn（点列→表示点列）経由で描く
+function strokeTrayLines(ctx, mapFn) {
+    const ls = (TAG_SHAPES[tagShape] || {}).lines;
+    if (!ls) return;
+    ctx.save();
+    ctx.strokeStyle = "#9a9ba1";
+    ctx.lineWidth = 3;
+    ls.forEach(seg => {
+        const p = mapFn(seg);
+        ctx.beginPath();
+        ctx.moveTo(p[0][0], p[0][1]);
+        ctx.lineTo(p[1][0], p[1][1]);
+        ctx.stroke();
+    });
+    ctx.restore();
+}
 // ===== 表裏入れ替え（ネームタグ形のみ。裏にイラスト・表に名前を入れる用途向け） =====
 // UI状態はこのアプリの流儀通りモジュール変数で持つ。キーホルダー形では無効（従来通り）。
 let tagSwap = false;
-function swapActive() { return tagSwap && tagShape !== "keyholder"; }
+function swapActive() { return tagSwap && (tagShape === "trapezoid" || tagShape === "fan"); }
 // 画面表示用の点列変換：縦横変換（mockPts）に、裏面表示なら左右反転を重ねる。
 // 反転軸はキャンバス幅の中心（台形・扇形とも本体の外接矩形の中心x=320＝キャンバス中心）で、
 // 実物の裏面SVG（表の左右鏡像）と同じ鏡像になる。
@@ -1704,15 +1733,22 @@ function drawKeyholderMock() {
     ctx.scale(mockView.s, mockView.s);
     // 革本体
     const grad = ctx.createLinearGradient(0, 0, dims.w, dims.h);
-    grad.addColorStop(0, "#e3cdaa");
-    grad.addColorStop(0.5, "#dbc39e");
-    grad.addColorStop(1, "#d3ba92");
+    if (isTray()) {
+        grad.addColorStop(0, "#f4f4f6");
+        grad.addColorStop(0.5, "#d9dade");
+        grad.addColorStop(1, "#c4c5ca");
+    } else {
+        grad.addColorStop(0, "#e3cdaa");
+        grad.addColorStop(0.5, "#dbc39e");
+        grad.addColorStop(1, "#d3ba92");
+    }
     ctx.fillStyle = grad;
     mockTracePath(ctx, body, MOCK_RADII);
     ctx.fill();
-    ctx.strokeStyle = "#b99b6e";
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = isTray() ? "#9a9ba1" : "#b99b6e";
+    ctx.lineWidth = isTray() ? 3 : 4;
     ctx.stroke();
+    if (isTray()) strokeTrayLines(ctx, pts => frontPts(pts));
     const inner = mockInnerRect();
     // 彫刻（ステッチ枠の形にクリップ、multiplyで革に焼いた質感）
     ctx.save();
@@ -1733,13 +1769,19 @@ function drawKeyholderMock() {
     drawMockTextOn(ctx, stitch, "#4a2f1d", mockLandscape, true);
     // ステッチ
     ctx.save();
-    ctx.strokeStyle = "#8a4b2a";
-    ctx.lineWidth = 6;
-    ctx.setLineDash([16, 11]);
+    if (isTray()) {
+        ctx.strokeStyle = "#8f9096";
+        ctx.lineWidth = 3;
+    } else {
+        ctx.strokeStyle = "#8a4b2a";
+        ctx.lineWidth = 6;
+        ctx.setLineDash([16, 11]);
+    }
     mockTracePath(ctx, stitch, MOCK_STITCH_RADII);
     ctx.stroke();
     ctx.restore();
     // 金具タブ（黄）とホック（ネームタグ形ではタブ＋リング＋ナスカン、キーホルダーは実寸hwのタブ＋ホック）
+    if (isTray()) { ctx.restore(); return; }
     if (tagShape !== "keyholder") { drawNametagHardware(ctx, swapActive(), mockLandscape); ctx.restore(); return; }
     drawKeyholderHardware(ctx, swapActive(), mockLandscape);
     ctx.restore();
@@ -1807,6 +1849,7 @@ function openKeyholderMock(srcDataUrl, label) {
                 '<button id="mockShapeKeyBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-blue-600 text-white">キーホルダー</button>' +
                 '<button id="mockShapeTrapBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">台形タグ</button>' +
                 '<button id="mockShapeFanBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">扇形タグ</button>' +
+                '<button id="mockShapeTrayBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">トレイ</button>' +
             '</div>' +
             '<div id="mockSwapRow" class="hidden items-center gap-2 px-1">' +
                 '<input id="mockSwapChk" type="checkbox" class="w-5 h-5 shrink-0">' +
@@ -1866,7 +1909,7 @@ function openKeyholderMock(srcDataUrl, label) {
         document.getElementById("mockTateBtn").addEventListener("click", () => setOrient(false));
         document.getElementById("mockYokoBtn").addEventListener("click", () => setOrient(true));
         // 形の切替（キーホルダー／台形タグ／扇形タグ）と、扇形での縦書き切替
-        const mockShapeBtns = { keyholder: document.getElementById("mockShapeKeyBtn"), trapezoid: document.getElementById("mockShapeTrapBtn"), fan: document.getElementById("mockShapeFanBtn") };
+        const mockShapeBtns = { keyholder: document.getElementById("mockShapeKeyBtn"), trapezoid: document.getElementById("mockShapeTrapBtn"), fan: document.getElementById("mockShapeFanBtn"), tray: document.getElementById("mockShapeTrayBtn") };
         const paintMockShapeUI = () => {
             Object.keys(mockShapeBtns).forEach(k => {
                 mockShapeBtns[k].className = "flex-1 py-2 rounded-xl font-bold text-xs " + (tagShape === k ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500");
@@ -1880,7 +1923,7 @@ function openKeyholderMock(srcDataUrl, label) {
             }
             const sRow = document.getElementById("mockSwapRow");
             if (sRow) {
-                const isTag = tagShape !== "keyholder";
+                const isTag = (tagShape === "trapezoid" || tagShape === "fan");
                 sRow.classList.toggle("hidden", !isTag);
                 sRow.classList.toggle("flex", isTag);
                 const chk = document.getElementById("mockSwapChk");
@@ -1890,6 +1933,7 @@ function openKeyholderMock(srcDataUrl, label) {
         const setMockShape = (s) => {
             tagShape = s;
             applyTagShape();
+            if (s === "tray") mockLandscape = true; // トレイは横向きが既定
             mockTextVertical = (s === "fan"); // 扇形は縦書きが初期状態
             mockScale = 1; mockDX = 0; mockDY = mockLandscape ? 0 : 30; mockAngle = 0; // 形を変えたらイラスト配置は初期状態に戻す（従来通り）
             const inner = mockPortraitInner();
@@ -1909,6 +1953,7 @@ function openKeyholderMock(srcDataUrl, label) {
                 mockTextCY = body0.y + body0.h / 2;
             }
         }
+        if (tagShape === "tray") mockLandscape = true; // トレイは横向きが既定
         paintMockShapeUI();
         setOrient(mockLandscape); // 開いた直後の向き・スライダー表示を現在の状態に合わせる（開き直し時は保持した向きで開く）
         document.getElementById("mockSizeSlider").addEventListener("input", (e) => { mockScale = (parseInt(e.target.value, 10) || 100) / 100; document.getElementById("mockSizeVal").textContent = Math.round(mockScale * 100) + "%"; drawKeyholderMock(); });
@@ -2280,15 +2325,22 @@ function drawBackText(showGuide) {
     ctx.translate(backView.tx, backView.ty);
     ctx.scale(backView.s, backView.s);
     const grad = ctx.createLinearGradient(0, 0, dims.w, dims.h);
-    grad.addColorStop(0, "#e3cdaa");
-    grad.addColorStop(0.5, "#dbc39e");
-    grad.addColorStop(1, "#d3ba92");
+    if (isTray()) {
+        grad.addColorStop(0, "#f4f4f6");
+        grad.addColorStop(0.5, "#d9dade");
+        grad.addColorStop(1, "#c4c5ca");
+    } else {
+        grad.addColorStop(0, "#e3cdaa");
+        grad.addColorStop(0.5, "#dbc39e");
+        grad.addColorStop(1, "#d3ba92");
+    }
     ctx.fillStyle = grad;
     mockTracePath(ctx, body, MOCK_RADII);
     ctx.fill();
-    ctx.strokeStyle = "#b99b6e";
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = isTray() ? "#9a9ba1" : "#b99b6e";
+    ctx.lineWidth = isTray() ? 3 : 4;
     ctx.stroke();
+    if (isTray()) strokeTrayLines(ctx, pts => backFacePts(pts));
     const inner = backInnerRect();
     const items = backLayout(ctx, inner.w, inner.h);
     ctx.save();
@@ -2345,13 +2397,19 @@ function drawBackText(showGuide) {
         }
     }
     ctx.save();
-    ctx.strokeStyle = "#8a4b2a";
-    ctx.lineWidth = 6;
-    ctx.setLineDash([16, 11]);
+    if (isTray()) {
+        ctx.strokeStyle = "#8f9096";
+        ctx.lineWidth = 3;
+    } else {
+        ctx.strokeStyle = "#8a4b2a";
+        ctx.lineWidth = 6;
+        ctx.setLineDash([16, 11]);
+    }
     mockTracePath(ctx, stitch, MOCK_STITCH_RADII);
     ctx.stroke();
     ctx.restore();
     // タブとカシメ（裏面＝左右反転した位置。ネームタグ形ではタブ＋リング＋ナスカン、キーホルダーは実寸hwのタブ＋ホック）
+    if (isTray()) { ctx.restore(); return; }
     if (tagShape !== "keyholder") { drawNametagHardware(ctx, !swapActive(), backLandscape); ctx.restore(); return; }
     drawKeyholderHardware(ctx, !swapActive(), backLandscape);
     ctx.restore();
@@ -2400,6 +2458,7 @@ function openBackText() {
             '<button id="backShapeKeyBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-blue-600 text-white">キーホルダー</button>' +
             '<button id="backShapeTrapBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">台形タグ</button>' +
             '<button id="backShapeFanBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">扇形タグ</button>' +
+            '<button id="backShapeTrayBtn" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-100 text-slate-500">トレイ</button>' +
         '</div>' +
         '<div id="backSwapRow" class="hidden items-center gap-2 px-1">' +
             '<input id="backSwapChk" type="checkbox" class="w-5 h-5 shrink-0">' +
@@ -2454,7 +2513,7 @@ function openBackText() {
     document.getElementById("backTateBtn").addEventListener("click", () => setOrient(false));
     document.getElementById("backYokoBtn").addEventListener("click", () => setOrient(true));
     // 形の切替（表面モックと共通の tagShape）と、扇形での縦書き切替
-    const backShapeBtns = { keyholder: document.getElementById("backShapeKeyBtn"), trapezoid: document.getElementById("backShapeTrapBtn"), fan: document.getElementById("backShapeFanBtn") };
+    const backShapeBtns = { keyholder: document.getElementById("backShapeKeyBtn"), trapezoid: document.getElementById("backShapeTrapBtn"), fan: document.getElementById("backShapeFanBtn"), tray: document.getElementById("backShapeTrayBtn") };
     const paintBackShapeUI = () => {
         Object.keys(backShapeBtns).forEach(k => {
             backShapeBtns[k].className = "flex-1 py-2 rounded-xl font-bold text-xs " + (tagShape === k ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500");
@@ -2468,7 +2527,7 @@ function openBackText() {
         }
         const sRow = document.getElementById("backSwapRow");
         if (sRow) {
-            const isTag = tagShape !== "keyholder";
+            const isTag = (tagShape === "trapezoid" || tagShape === "fan");
             sRow.classList.toggle("hidden", !isTag);
             sRow.classList.toggle("flex", isTag);
             const chk = document.getElementById("backSwapChk");
@@ -2483,14 +2542,15 @@ function openBackText() {
         tagShape = k;
         applyTagShape();
         backTextVertical = (k === "fan"); // 扇形は縦書きが初期状態
-        resetZoom(backZoom);
         paintBackShapeUI();
-        redraw();
+        if (k === "tray") setOrient(true); // トレイは横向きが既定
+        else { resetZoom(backZoom); redraw(); }
     }));
     document.getElementById("backDirHBtn").addEventListener("click", () => { backTextVertical = false; paintBackShapeUI(); redraw(); });
     document.getElementById("backDirVBtn").addEventListener("click", () => { backTextVertical = true; paintBackShapeUI(); redraw(); });
     document.getElementById("backSwapChk").addEventListener("change", (e) => { tagSwap = e.target.checked; resetZoom(backZoom); paintBackShapeUI(); redraw(); });
     paintBackShapeUI();
+    if (tagShape === "tray") setOrient(true); // トレイは横向きが既定
     document.getElementById("backCloseBtn").addEventListener("click", closeBackText);
     modal.addEventListener("click", (e) => { if (e.target === modal) closeBackText(); });
     backLines.forEach((l, i) => {
